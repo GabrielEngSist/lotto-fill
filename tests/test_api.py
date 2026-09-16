@@ -40,3 +40,11 @@ def test_vivo_e_docs():
     assert cliente.post("/api/vivo").json() == {"ok": True}
     docs = cliente.get("/api/docs")
     assert docs.status_code == 200
+
+
+def test_url_caixa_da_modalidade():
+    from caixa_apostas.domain.modalidade import LOTOFACIL
+    from caixa_apostas.presentation.web.json_api import url_caixa
+    url = url_caixa(LOTOFACIL)
+    assert url.startswith("https://www.loteriasonline.caixa.gov.br/")
+    assert "lotofacil" in url

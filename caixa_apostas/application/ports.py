@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
+from caixa_apostas.domain.carrinho import CarrinhoSalvo
 from caixa_apostas.domain.conferencia import ResultadoOficial
 from caixa_apostas.domain.jogo import Jogo, ResultadoLeitura
 from caixa_apostas.domain.modalidade import Modalidade
@@ -27,6 +28,9 @@ class ResultadoLoteriaPort(Protocol):
         timeout: float = 12.0,
         cache: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
+        ...
+
+    def listar_locais(self, modalidade: Modalidade) -> list[ResultadoOficial]:
         ...
 
 
@@ -71,6 +75,23 @@ class PreenchimentoPort(Protocol):
         log: Callable[[str], None],
         screenshots: Path,
     ) -> Any:
+        ...
+
+
+class CarrinhosPort(Protocol):
+    def salvar(self, carrinho: CarrinhoSalvo) -> CarrinhoSalvo:
+        ...
+
+    def atualizar(self, carrinho: CarrinhoSalvo) -> CarrinhoSalvo:
+        ...
+
+    def listar(self, modalidade: str | None = None) -> list[CarrinhoSalvo]:
+        ...
+
+    def obter(self, carrinho_id: int) -> CarrinhoSalvo | None:
+        ...
+
+    def excluir(self, carrinho_id: int) -> bool:
         ...
 
 

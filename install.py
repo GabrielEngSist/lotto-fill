@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
-MIN_PY = (3, 10)
+MIN_PY = (3, 9)
 
 
 def log(msg: str) -> None:
@@ -79,6 +80,22 @@ def rodar(cmd: list[str], **kwargs) -> None:
     subprocess.run(cmd, check=True, **kwargs)
 
 
+def conferir_app(py_venv: str) -> None:
+    env = os.environ.copy()
+    atual = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = str(ROOT) + (os.pathsep + atual if atual else "")
+    rodar(
+        [
+            py_venv,
+            "-c",
+            "from caixa_apostas.presentation.api.app import INDEX, app; "
+            "assert INDEX.is_file(), 'caixa_apostas/webui/index.html ausente'",
+        ],
+        cwd=ROOT,
+        env=env,
+    )
+
+
 def main() -> int:
     os.chdir(ROOT)
     log(f"Instalando lotto-fill em {ROOT}")
@@ -123,6 +140,22 @@ def main() -> int:
     except subprocess.CalledProcessError as exc:
         return falhou(f"falha no playwright install (código {exc.returncode})")
 
+    webu_index = ROOT / "caixa_apostas" / "webui" / "index.html"
+    if not webu_index.is_file():
+        return falhou(
+            "interface não encontrada em caixa_apostas/webui/index.html. "
+            "Baixe o projeto completo; Node.js não é necessário para usar."
+        )
+
+    log("Conferindo o servidor local …")
+    try:
+        conferir_app(py_venv)
+    except subprocess.CalledProcessError as exc:
+        return falhou(
+            f"o aplicativo não inicia (código {exc.returncode}). "
+            "Rode o instalador de novo nesta pasta."
+        )
+
     if os.name == "nt":
         ativar = r".venv\Scripts\activate"
         python_cmd = r".venv\Scripts\python"
@@ -131,12 +164,12 @@ def main() -> int:
         python_cmd = ".venv/bin/python"
 
     try:
-        criar_atalhos(Path(py_venv))
+        criar_atalhos(python_venv())
     except Exception as exc:
         log(f"  aviso: não consegui criar o atalho ({exc})")
 
     log("")
-    log("Pronto.")
+    log("Pronto. O Lotto Fill roda só nesta máquina (http://127.0.0.1:8765/).")
     log("  Dois cliques no ícone Lotto Fill (área de trabalho) abre o navegador.")
     log("  Fechar a aba encerra o aplicativo.")
     log(f"    {python_cmd} apostas_web.py")
@@ -154,6 +187,61 @@ def pasta_area_trabalho() -> Path:
     return Path.home() / "Desktop"
 
 
+def _script_mac(py_venv: Path, app: Path) -> str:
+    venv_py = ROOT / ".venv" / "bin" / "python"
+    interpretador = venv_py if venv_py.is_file() else py_venv
+    return """#!/bin/bash
+ROOT="__ROOT__"
+APP="__APP__"
+VENV_PY="__VENV__"
+export VIRTUAL_ENV="$ROOT/.venv"
+export PYTHONPATH="$ROOT"
+export PYTHONNOUSERSITE=1
+export PYTHONUNBUFFERED=1
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+
+if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = "1" ]; then
+  exec /usr/bin/arch -arm64 /bin/bash "$0" "$@"
+fi
+
+cd "$ROOT" || exit 1
+LOG="$HOME/Library/Logs/lotto-fill.log"
+mkdir -p "$(dirname "$LOG")"
+echo "$(date "+%Y-%m-%d %H:%M:%S") $(uname -m) $VENV_PY $APP" >> "$LOG"
+
+"$VENV_PY" "$APP" >> "$LOG" 2>&1
+status=$?
+echo "encerrado com código $status" >> "$LOG"
+if [ "$status" -eq 1 ] || [ "$status" -eq 2 ]; then
+  osascript -e 'display dialog "O Lotto Fill não abriu. Veja ~/Library/Logs/lotto-fill.log ou rode ./install.sh na pasta do projeto." buttons {"OK"} default button 1 with icon stop' >/dev/null 2>&1
+  exit "$status"
+fi
+exit 0
+""".replace("__ROOT__", str(ROOT)).replace("__APP__", str(app)).replace("__VENV__", str(interpretador))
+
+
+def _plist_mac() -> str:
+    extra = ""
+    if platform.machine() == "arm64":
+        extra = (
+            "  <key>LSRequiresNativeExecution</key><true/>\n"
+            "  <key>LSArchitecturePriority</key>\n"
+            "  <array><string>arm64</string></array>\n"
+        )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<plist version=\"1.0\"><dict>\n"
+        "  <key>CFBundleName</key><string>Lotto Fill</string>\n"
+        "  <key>CFBundleDisplayName</key><string>Lotto Fill</string>\n"
+        "  <key>CFBundleIdentifier</key><string>com.lottofill.app</string>\n"
+        "  <key>CFBundleExecutable</key><string>LottoFill</string>\n"
+        "  <key>CFBundlePackageType</key><string>APPL</string>\n"
+        "  <key>NSHighResolutionCapable</key><true/>\n"
+        f"{extra}"
+        "</dict></plist>\n"
+    )
+
+
 def criar_atalhos(py_venv: Path) -> None:
     app = ROOT / "apostas_web.py"
     desktop = pasta_area_trabalho()
@@ -162,40 +250,10 @@ def criar_atalhos(py_venv: Path) -> None:
         macos = destino / "Contents" / "MacOS"
         macos.mkdir(parents=True, exist_ok=True)
         exe = macos / "LottoFill"
-        exe.write_text(
-            "#!/bin/bash\n"
-            f'ROOT="{ROOT}"\n'
-            f'APP="{app}"\n'
-            f'VENV_PY="{py_venv}"\n'
-            'export VIRTUAL_ENV="$(cd "$(dirname "$VENV_PY")/.." && pwd)"\n'
-            'cd "$ROOT" || exit 1\n'
-            'PYVER=$("$VENV_PY" -c "import sys; print(f\'{sys.version_info[0]}.{sys.version_info[1]}\')" 2>/dev/null)\n'
-            'export PYTHONPATH="$ROOT:$VIRTUAL_ENV/lib/python${PYVER}/site-packages"\n'
-            "export PYTHONNOUSERSITE=1\n"
-            'BASE=$("$VENV_PY" -c "import sys; print(sys.base_prefix)" 2>/dev/null)\n'
-            'PYAPP="$BASE/Resources/Python.app/Contents/MacOS/Python"\n'
-            'if [ ! -x "$PYAPP" ]; then PYAPP="$VENV_PY"; fi\n'
-            'LOG="$HOME/Library/Logs/lotto-fill.log"\n'
-            'mkdir -p "$(dirname "$LOG")"\n'
-            'echo "$(date "+%Y-%m-%d %H:%M:%S") $PYAPP $APP" >> "$LOG"\n'
-            'exec "$PYAPP" "$APP" >> "$LOG" 2>&1\n',
-            encoding="utf-8",
-        )
+        exe.write_text(_script_mac(py_venv, app), encoding="utf-8")
         exe.chmod(0o755)
         plist = destino / "Contents" / "Info.plist"
-        if not plist.is_file():
-            plist.write_text(
-                '<?xml version="1.0" encoding="UTF-8"?>\n'
-                "<plist version=\"1.0\"><dict>\n"
-                "  <key>CFBundleName</key><string>Lotto Fill</string>\n"
-                "  <key>CFBundleDisplayName</key><string>Lotto Fill</string>\n"
-                "  <key>CFBundleIdentifier</key><string>com.lottofill.app</string>\n"
-                "  <key>CFBundleExecutable</key><string>LottoFill</string>\n"
-                "  <key>CFBundlePackageType</key><string>APPL</string>\n"
-                "  <key>NSHighResolutionCapable</key><true/>\n"
-                "</dict></plist>\n",
-                encoding="utf-8",
-            )
+        plist.write_text(_plist_mac(), encoding="utf-8")
         log(f"  aplicativo: {destino}")
         return
     if os.name == "nt":

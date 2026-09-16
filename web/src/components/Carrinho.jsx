@@ -10,6 +10,19 @@ export function Carrinho({ s }) {
           {s.jogosLista.length} jogo(s)
         </span>
       </div>
+      <p className="concurso-carrinho" data-tip="O concurso em aberto é o último resultado publicado no site das loterias da Caixa mais 1. Se você não enviar agora, na hora do envio busco de novo e atualizo.">
+        {s.concursoAtual?.concurso
+          ? `Concurso ${s.concursoAtual.concurso}`
+          : "Identificando o concurso…"}
+      </p>
+      <p className="ajuda">
+        {s.concursoAtual?.ultimo_sorteado
+          ? `Último resultado da Caixa: ${s.concursoAtual.ultimo_sorteado}. Este carrinho é do próximo.`
+          : "Ao gravar um jogo, consulto o último resultado no site das loterias da Caixa e somo 1."}
+        {s.concursoAtual?.concurso_enviado
+          ? ` Enviado ao concurso ${s.concursoAtual.concurso_enviado}.`
+          : ""}
+      </p>
 
       <label className="rotulo" htmlFor="nome-carrinho">
         Nome do carrinho
@@ -24,9 +37,13 @@ export function Carrinho({ s }) {
         onChange={(ev) => s.setNomeCarrinho(ev.target.value)}
       />
 
-      <label className="check" data-tip="Depois de marcar os jogos no site, tenta gravar este carrinho nos favoritos da sua conta Caixa.">
-        <input type="checkbox" checked={s.salvarFav} onChange={(ev) => s.setSalvarFav(ev.target.checked)} />
-        Salvar como favorito no site depois de enviar
+      <label className="check" data-tip="Se estiver marcado, ao enviar o carrinho também é gravado neste computador (Meus dados) e o site da Caixa tenta salvar o favorito. Para gravar agora, sem enviar, use Salvar carrinho.">
+        <input
+          type="checkbox"
+          checked={s.salvarFav}
+          onChange={(ev) => s.setSalvarFav(ev.target.checked)}
+        />
+        Salvar como favorito
       </label>
 
       <label className="rotulo" htmlFor="teimosinha">
@@ -61,14 +78,16 @@ export function Carrinho({ s }) {
 
       <p className="rotulo">
         Jogos no carrinho
-        <Tip texto="Clique em um jogo da lista para selecioná-lo. Depois use Remover selecionado. Esvaziar apaga todos." />
+        <Tip texto="Clique em um jogo da lista para selecioná-lo. Depois use Remover selecionado. Os jogos ficam só nesta tela até você clicar em Salvar carrinho ou Enviar com “Salvar como favorito” marcado." />
       </p>
-      <ul className="lista" data-tip="Clique em uma linha para destacá-la. A linha azul-clara é a selecionada.">
-        {s.jogosLista.map((item, i) => (
-          <li key={`${item.texto}-${i}`} className={item.sel ? "sel" : ""} onClick={() => s.setSelecionadoLista(i)}>
-            {item.texto}
-          </li>
-        ))}
+      <ul className="lista inspecao-jogos" data-tip="Clique em uma linha para destacá-la. A linha azul-clara é a selecionada.">
+        {s.jogosLista.length
+          ? s.jogosLista.map((item, i) => (
+            <li key={`${item.texto}-${i}`} className={item.sel ? "sel" : ""} onClick={() => s.setSelecionadoLista(i)}>
+              {item.texto}
+            </li>
+          ))
+          : <li className="vazio">Nenhum jogo ainda. Marque o volante e toque em Colocar no carrinho.</li>}
       </ul>
       <div className="linha">
         <button type="button" className="btn claro" data-tip="Apaga só o jogo destacado na lista. Se nada estiver selecionado, o programa avisa." onClick={s.removerSelecionado}>
@@ -133,13 +152,16 @@ export function Carrinho({ s }) {
         <p className="por-cota">{s.totais.porCota}</p>
       </div>
 
+      <button type="button" className="btn azul bloco" data-tip="Grava este carrinho neste computador, com o nome acima. Você vê a lista em Meus dados." onClick={() => s.salvarCarrinhoLocal().catch((e) => alert(e))}>
+        Salvar carrinho
+      </button>
       <button type="button" className="btn azul bloco" data-tip="Mostra no rodapé o preço de cada jogo e a chance de ganhar algum prêmio. Não envia nada à Caixa." onClick={() => s.simular().catch((e) => alert(e))}>
         Simular chances
       </button>
       <button type="button" className="btn escuro bloco" data-tip="Baixa um CSV com os jogos do carrinho, no mesmo formato que o Importar CSV aceita." onClick={() => s.baixarPlanilha().catch((e) => alert(e))}>
         Gerar planilha
       </button>
-      <button type="button" className="btn verde bloco" data-tip="Abre o site oficial e marca os jogos no carrinho de lá. Você precisa estar logado no Loterias Online. O pagamento (Pix, cartão) é só no site da Caixa." onClick={() => s.enviar().catch((e) => alert(e))}>
+      <button type="button" className="btn verde bloco" data-tip="Abre o site oficial e marca os jogos. Se “Salvar como favorito” estiver marcado, grava o carrinho neste computador antes. O pagamento (Pix, cartão) é só no site da Caixa." onClick={() => s.enviar().catch((e) => alert(e))}>
         Enviar ao site da Caixa
       </button>
     </aside>

@@ -12,6 +12,14 @@ from typing import Any
 from caixa_apostas.domain.conferencia import ResultadoOficial, media_das_faixas, resultado_de_json
 from caixa_apostas.domain.modalidade import MESES, Modalidade
 from caixa_apostas.domain.premio.tipos import FaixaRateio
+from caixa_apostas.infrastructure import resultados_sqlite
+
+API_NUMERO = "https://servicebus3.caixa.gov.br/portaldeloterias/api/{slug}/{numero}"
+API_NUMERO_2 = "https://servicebus2.caixa.gov.br/portaldeloterias/api/{slug}/{numero}"
+API_ULTIMO = "https://servicebus3.caixa.gov.br/portaldeloterias/api/{slug}"
+API_ULTIMO_2 = "https://servicebus2.caixa.gov.br/portaldeloterias/api/{slug}"
+
+_RESULTADO_CACHE: dict[tuple[str, int], ResultadoOficial] = {}
 
 API_NUMERO = "https://servicebus3.caixa.gov.br/portaldeloterias/api/{slug}/{numero}"
 API_NUMERO_2 = "https://servicebus2.caixa.gov.br/portaldeloterias/api/{slug}/{numero}"
@@ -40,6 +48,24 @@ class CaixaResultadoAdapter:
     ) -> dict[str, Any]:
         return buscar_historico(modalidade, quantidade, ultimo, timeout, cache)
 
+    def listar_locais(self, modalidade: Modalidade) -> list[ResultadoOficial]:
+        return resultados_sqlite.listar(modalidade.api_slug)
+
+
+def _lembrar(slug: str, numero: int, resultado: ResultadoOficial) -> None:
+    _RESULTADO_CACHE[(slug, numero)] = resultado
+    resultados_sqlite.gravar(slug, resultado)
+
+
+def _recuperar(slug: str, numero: int) -> ResultadoOficial | None:
+    guardado = _RESULTADO_CACHE.get((slug, numero))
+    if guardado is not None and guardado.encontrado:
+        return guardado
+    disco = resultados_sqlite.obter(slug, numero)
+    if disco is not None:
+        _RESULTADO_CACHE[(slug, numero)] = disco
+    return disco
+
 
 def buscar_resultado(
     modalidade: Modalidade,
@@ -49,7 +75,7 @@ def buscar_resultado(
     if numero is not None and numero < 1:
         return ResultadoOficial(False, aviso="informe um número de concurso válido")
     if numero is not None:
-        guardado = _RESULTADO_CACHE.get((modalidade.api_slug, numero))
+        guardado = _recuperar(modalidade.api_slug, numero)
         if guardado is not None and guardado.encontrado:
             return guardado
     bruto = _baixar_json(modalidade.api_slug, numero, timeout)
@@ -61,7 +87,7 @@ def buscar_resultado(
         )
     saida = _parsear_oficial(bruto, numero or 0)
     if saida.encontrado and saida.numero:
-        _RESULTADO_CACHE[(modalidade.api_slug, saida.numero)] = saida
+        _lembrar(modalidade.api_slug, saida.numero, saida)
     return saida
 
 
@@ -69,7 +95,7 @@ def _absorver_cache(modalidade: Modalidade, cache: list[dict[str, Any]] | None) 
     for item in cache or []:
         res = resultado_de_json(item)
         if res.encontrado and res.numero:
-            _RESULTADO_CACHE[(modalidade.api_slug, res.numero)] = res
+            _lembrar(modalidade.api_slug, res.numero, res)
 
 
 def buscar_historico(

@@ -291,6 +291,39 @@ def test_historico_reusa_cache_sem_rede(monkeypatch):
     assert hist["concursos"] == [10, 9]
 
 
+def test_sqlite_guarda_concurso_passado(monkeypatch, tmp_path):
+    from caixa_apostas.infrastructure import caixa_api
+    loto = obter_modalidade("lotofacil")
+    payload = {
+        "listaDezenas": [f"{n:02d}" for n in range(1, 16)],
+        "listaRateioPremio": [
+            {"faixa": 5, "descricaoFaixa": "11 acertos",
+                "numeroDeGanhadores": 1, "valorPremio": 7},
+        ],
+        "numero": 12,
+        "dataApuracao": "01/01/2026",
+    }
+
+    def uma_vez(slug, numero, timeout=12.0):
+        assert numero == 12
+        return payload
+
+    monkeypatch.setattr(caixa_api, "_baixar_json", uma_vez)
+    primeiro = caixa_api.buscar_resultado(loto, 12)
+    assert primeiro.encontrado and primeiro.numero == 12
+    assert (tmp_path / "resultados.sqlite").is_file()
+
+    caixa_api._RESULTADO_CACHE.clear()
+
+    def boom(*_a, **_k):
+        raise AssertionError("não deveria consultar a Caixa")
+
+    monkeypatch.setattr(caixa_api, "_baixar_json", boom)
+    segundo = caixa_api.buscar_resultado(loto, 12)
+    assert segundo.numero == 12
+    assert segundo.dezenas == list(range(1, 16))
+
+
 def test_estimar_usa_concurso_atual_independencia():
     from caixa_apostas.application.queries import estimar_query
     loto = obter_modalidade("lotofacil")

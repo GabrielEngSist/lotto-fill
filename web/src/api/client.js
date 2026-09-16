@@ -27,6 +27,22 @@ export const api = {
   estimar: (body) => fetch("/api/estimar", post(body)).then(lerJson),
   enviar: (body) => fetch("/api/enviar", post(body)).then(lerJson),
   job: (id) => fetch(`/api/jobs/${id}`).then(lerJson),
+  carrinhos: (modalidade) => {
+    const q = modalidade ? `?modalidade=${encodeURIComponent(modalidade)}` : "";
+    return fetch(`/api/carrinhos${q}`).then(lerJson);
+  },
+  salvarCarrinho: (body) => fetch("/api/carrinhos", post(body)).then(lerJson),
+  obterCarrinho: (id) => fetch(`/api/carrinhos/${id}`).then(lerJson),
+  excluirCarrinho: (id) => fetch(`/api/carrinhos/${id}`, { method: "DELETE" }).then(lerJson),
+  concursoAtual: (modalidade) => {
+    const q = modalidade ? `?modalidade=${encodeURIComponent(modalidade)}` : "";
+    return fetch(`/api/concurso-atual${q}`).then(lerJson);
+  },
+  estatisticas: (modalidade) => {
+    const q = modalidade ? `?modalidade=${encodeURIComponent(modalidade)}` : "";
+    return fetch(`/api/estatisticas${q}`).then(lerJson);
+  },
+  atualizarEstatisticas: (body) => fetch("/api/estatisticas/atualizar", post(body)).then(lerJson),
   async csv(body) {
     const res = await fetch("/api/csv", post(body));
     if (!res.ok) {

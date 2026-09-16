@@ -41,6 +41,8 @@ class CarrinhoIn(ModalidadeRef):
     cotas: int = 1
     nome: str = ""
     salvar_favorito: bool = True
+    origem: str = "manual"
+    id: Optional[int] = None
 
 
 class ResultadoIn(ModalidadeRef):
@@ -65,6 +67,10 @@ class EstimarIn(CarrinhoIn):
     ultimo: Optional[Union[int, str]] = None
     premio_atual: Optional[Union[str, float]] = None
     cache: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AtualizarResultadosIn(ModalidadeRef):
+    quantidade: int = 200
 
 
 class ErroOut(BaseModel):

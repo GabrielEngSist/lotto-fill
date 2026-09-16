@@ -10,5 +10,5 @@ if command -v python >/dev/null 2>&1; then
   exec python install.py "$@"
 fi
 
-echo "Erro: Python 3.10+ não encontrado. Instale o Python e rode de novo." >&2
+echo "Erro: Python 3.9+ não encontrado. Instale o Python e rode de novo." >&2
 exit 1

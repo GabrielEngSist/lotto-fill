@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
 from caixa_apostas.domain.geracao import GeradorError
 from caixa_apostas.presentation.api.schemas import (
+    AtualizarResultadosIn,
     CarrinhoIn,
     ConferirIn,
     EstimarIn,
@@ -15,14 +18,21 @@ from caixa_apostas.presentation.api.schemas import (
     SurpresinhaIn,
 )
 from caixa_apostas.presentation.web.json_api import (
+    api_atualizar_resultados,
     api_conferir,
+    api_concurso_atual,
     api_csv,
     api_enviar,
+    api_estatisticas,
     api_estimar,
+    api_excluir_carrinho,
     api_job,
+    api_listar_carrinhos,
     api_modalidades,
+    api_obter_carrinho,
     api_parse_csv,
     api_resultado,
+    api_salvar_carrinho,
     api_simular,
     api_surpresinha,
 )
@@ -118,3 +128,58 @@ def get_job(job_id: str):
         return api_job(job_id)
     except KeyError as exc:
         return JSONResponse({"erro": str(exc)}, status_code=404)
+
+
+@router.get("/api/concurso-atual")
+def get_concurso_atual(modalidade: str = "lotofacil"):
+    try:
+        return api_concurso_atual(modalidade)
+    except ValueError as exc:
+        return _erro(exc, 400)
+
+
+@router.get("/api/carrinhos")
+def get_carrinhos(modalidade: Optional[str] = None):
+    return api_listar_carrinhos(modalidade)
+
+
+@router.get("/api/carrinhos/{carrinho_id}")
+def get_carrinho(carrinho_id: int):
+    try:
+        return api_obter_carrinho(carrinho_id)
+    except KeyError as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=404)
+
+
+@router.post("/api/carrinhos")
+def post_carrinhos(body: CarrinhoIn):
+    try:
+        return api_salvar_carrinho(_payload(body))
+    except ValueError as exc:
+        return _erro(exc, 400)
+    except KeyError as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=404)
+
+
+@router.delete("/api/carrinhos/{carrinho_id}")
+def delete_carrinho(carrinho_id: int):
+    try:
+        return api_excluir_carrinho(carrinho_id)
+    except KeyError as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=404)
+
+
+@router.get("/api/estatisticas")
+def get_estatisticas(modalidade: str = "lotofacil"):
+    try:
+        return api_estatisticas(modalidade)
+    except ValueError as exc:
+        return _erro(exc, 400)
+
+
+@router.post("/api/estatisticas/atualizar")
+def post_estatisticas_atualizar(body: AtualizarResultadosIn):
+    try:
+        return api_atualizar_resultados(_payload(body))
+    except ValueError as exc:
+        return _erro(exc, 400)

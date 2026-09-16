@@ -6,9 +6,11 @@ O pagamento continua sendo feito por você no site oficial. Este programa não e
 
 ## O que você precisa
 
-- Python 3.10 ou mais novo
+- Python 3.9 ou mais novo
 - Google Chrome, Edge ou Firefox com login feito no Loterias Online da Caixa
 - O Playwright baixa um Chromium só para marcar os números; a sessão sai do **seu** navegador
+
+O aplicativo roda **só neste computador** (`http://127.0.0.1:8765/`). Não precisa de Node.js nem de servidor na nuvem.
 
 ## Instalação
 
@@ -22,13 +24,15 @@ Na pasta do projeto:
 install.bat
 ```
 
-Ou, em qualquer sistema com Python 3.10+:
+Ou, em qualquer sistema com Python 3.9+:
 
 ```bash
 python3 install.py
 ```
 
-O instalador cria o `.venv`, instala as dependências e baixa o Chromium do Playwright.
+O instalador cria o `.venv`, instala Playwright, FastAPI e uvicorn, baixa o Chromium do Playwright e confere se a interface local está no lugar.
+
+Se o Lotto Fill **já estava instalado**, rode o instalador de novo nesta pasta para atualizar as dependências.
 
 ## Aplicativo (navegador)
 
@@ -170,8 +174,16 @@ Concursos especiais só funcionam quando o site da Caixa está com aquela modali
 ## Testes
 
 ```bash
-pip install pytest
+pip install pytest httpx
 python -m pytest -q
+```
+
+A interface no navegador já vem compilada em `caixa_apostas/webui`. Quem for alterar o front precisa de Node.js:
+
+```bash
+cd web
+npm install
+npm run build
 ```
 
 ## Avisos

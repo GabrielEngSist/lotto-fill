@@ -3,18 +3,156 @@
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
 
+from datetime import datetime, timezone
+
 from caixa_apostas.application.ports import (
     ArquivoJogosPort,
+    CarrinhosPort,
     JobFilaPort,
     PreenchimentoPort,
+    ResultadoLoteriaPort,
     SessaoNavegadorPort,
 )
+from caixa_apostas.domain.carrinho import ORIGENS, CarrinhoSalvo
 from caixa_apostas.domain.favorito import nome_favorito_padrao
 from caixa_apostas.domain.jogo import Jogo
 from caixa_apostas.domain.modalidade import Modalidade
+
+
+def salvar_carrinho_command(
+    carrinhos: CarrinhosPort,
+    *,
+    nome: str,
+    modalidade: Modalidade,
+    jogos: list[Jogo],
+    teimosinha: int = 0,
+    cotas: int = 1,
+    origem: str = "manual",
+    carrinho_id: int | None = None,
+    resultados: ResultadoLoteriaPort | None = None,
+) -> CarrinhoSalvo:
+    if not jogos:
+        raise ValueError("o carrinho está vazio")
+    titulo = str(nome or "").strip() or modalidade.nome
+    origem_ok = origem if origem in ORIGENS else "manual"
+    if carrinho_id:
+        atual = carrinhos.obter(int(carrinho_id))
+        if atual is None:
+            raise KeyError("carrinho não encontrado")
+        atual.nome = titulo
+        atual.jogos = list(jogos)
+        atual.teimosinha = max(0, int(teimosinha or 0))
+        atual.cotas = max(1, int(cotas or 1))
+        atual.origem = origem_ok
+        if atual.concurso is None and resultados is not None:
+            from caixa_apostas.application.queries import identificar_concurso_aberto
+            info = identificar_concurso_aberto(resultados, modalidade)
+            atual.concurso = info.get("concurso")
+            if atual.ultimo_sorteado is None:
+                atual.ultimo_sorteado = info.get("ultimo_sorteado")
+        return carrinhos.atualizar(atual)
+    from caixa_apostas.application.queries import identificar_concurso_aberto
+    info = (
+        identificar_concurso_aberto(resultados, modalidade)
+        if resultados is not None
+        else {"concurso": None, "ultimo_sorteado": None}
+    )
+    return carrinhos.salvar(CarrinhoSalvo(
+        nome=titulo,
+        modalidade=modalidade.chave,
+        jogos=list(jogos),
+        teimosinha=max(0, int(teimosinha or 0)),
+        cotas=max(1, int(cotas or 1)),
+        origem=origem_ok,
+        concurso=info.get("concurso"),
+        ultimo_sorteado=info.get("ultimo_sorteado"),
+    ))
+
+
+def marcar_concurso_envio_command(
+    carrinhos: CarrinhosPort,
+    resultados: ResultadoLoteriaPort,
+    carrinho_id: int,
+    modalidade: Modalidade,
+) -> tuple[CarrinhoSalvo, dict[str, Any]]:
+    from caixa_apostas.application.queries import identificar_concurso_aberto
+    item = carrinhos.obter(int(carrinho_id))
+    if item is None:
+        raise KeyError("carrinho não encontrado")
+    info = identificar_concurso_aberto(resultados, modalidade)
+    if info.get("concurso"):
+        item.concurso_enviado = int(info["concurso"])
+    if info.get("ultimo_sorteado") and item.ultimo_sorteado is None:
+        item.ultimo_sorteado = int(info["ultimo_sorteado"])
+    item.enviado_em = datetime.now(timezone.utc).isoformat()
+    return carrinhos.atualizar(item), info
+
+
+def excluir_carrinho_command(carrinhos: CarrinhosPort, carrinho_id: int) -> None:
+    if not carrinhos.excluir(int(carrinho_id)):
+        raise KeyError("carrinho não encontrado")
+
+
+def atualizar_resultados_command(
+    resultados: ResultadoLoteriaPort,
+    modalidade: Modalidade,
+    quantidade: int = 200,
+    timeout: float = 12.0,
+) -> dict[str, Any]:
+    n = max(1, min(300, int(quantidade or 200)))
+    atuais = resultados.listar_locais(modalidade)
+    ja = {int(r.numero) for r in atuais if r.numero}
+    ultimo = resultados.buscar(modalidade, None, timeout)
+    if not ultimo.encontrado or not ultimo.numero:
+        raise ValueError(
+            "não achei o último concurso desta modalidade na Caixa")
+    buscados = 0
+    faltando: list[int] = []
+    pendentes = [
+        numero
+        for numero in range(int(ultimo.numero), int(ultimo.numero) - n, -1)
+        if numero >= 1 and numero not in ja
+    ]
+    if pendentes:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futuros = {
+                pool.submit(resultados.buscar, modalidade, numero, timeout): numero
+                for numero in pendentes
+            }
+            for futuro in as_completed(futuros):
+                numero = futuros[futuro]
+                buscados += 1
+                try:
+                    item = futuro.result()
+                except Exception:
+                    faltando.append(numero)
+                    continue
+                if item.encontrado and item.numero:
+                    ja.add(int(item.numero))
+                else:
+                    faltando.append(numero)
+    if faltando:
+        ainda = []
+        for numero in list(faltando):
+            item = resultados.buscar(modalidade, numero, timeout)
+            if item.encontrado and item.numero:
+                ja.add(int(item.numero))
+            else:
+                ainda.append(numero)
+        faltando = ainda
+    locais = resultados.listar_locais(modalidade)
+    return {
+        "ok": True,
+        "pedidos": n,
+        "novos": buscados,
+        "usados": len(locais),
+        "faltando": faltando,
+        "ultimo": int(ultimo.numero),
+    }
 
 
 def exportar_csv_command(

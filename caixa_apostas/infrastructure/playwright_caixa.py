@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -436,9 +437,11 @@ class CaixaBrowser:
         self.page.goto(URL_HOME, wait_until="domcontentloaded")
         self.page.wait_for_timeout(1500)
         self._dispensar_dialogs()
+        self.trazer_para_frente()
 
     def fechar(self) -> None:
         if self.manter_aberto and not self.headless and self._browser:
+            self.trazer_para_frente()
             self.log(
                 "Navegador permanece aberto para você conferir o carrinho e pagar.")
             return
@@ -454,6 +457,28 @@ class CaixaBrowser:
             self._browser = None
             self._context = None
             self.page = None
+
+    def trazer_para_frente(self) -> None:
+        if self.headless or self.page is None:
+            return
+        try:
+            self.page.bring_to_front()
+        except Exception:
+            pass
+        if sys.platform != "darwin":
+            return
+        script = (
+            'tell application "System Events"\n'
+            'set procs to processes whose name contains "Chromium" '
+            'or name contains "Chrome for Testing"\n'
+            'if (count of procs) > 0 then set frontmost of item 1 of procs to true\n'
+            'end tell'
+        )
+        subprocess.Popen(
+            ["/usr/bin/osascript", "-e", script],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     def aguardar_login_manual(self, input_fn: Callable[[str], str] | None = None) -> None:
         if self._esperar_logado(tentativas=6, intervalo_ms=700):
@@ -583,6 +608,7 @@ class CaixaBrowser:
         if clicou:
             self.page.wait_for_timeout(800)
             self._dispensar_dialogs()
+        self.trazer_para_frente()
 
     def salvar_carrinho_favorito(self, nome: str) -> None:
         nome = (nome or "").strip()

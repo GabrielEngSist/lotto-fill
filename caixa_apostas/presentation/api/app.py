@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import socket
+import subprocess
+import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -54,7 +58,7 @@ class ControleServidor:
             agora = time.monotonic()
             with self._lock:
                 if not self.viu_pagina:
-                    if agora - self.inicio > 45:
+                    if agora - self.inicio > 120:
                         self.parar()
                         return
                     continue
@@ -128,18 +132,89 @@ def _porta_ocupada(host: str, port: int) -> bool:
         return sock.connect_ex((host, port)) == 0
 
 
-def main(host: str = "127.0.0.1", port: int = 8765) -> None:
-    url = f"http://{host}:{port}/"
-    if _porta_ocupada(host, port):
-        webbrowser.open(url)
-        print(f"Lotto Fill já estava aberto: {url}")
+def _esperar_porta(host: str, port: int, timeout: float = 15.0) -> bool:
+    fim = time.monotonic() + timeout
+    while time.monotonic() < fim:
+        if _porta_ocupada(host, port):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _e_lotto_fill(host: str, port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=2) as resp:
+            corpo = resp.read(4000).decode("utf-8", "ignore")
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return False
+    return "Lotto Fill" in corpo or 'id="root"' in corpo
+
+
+def _abrir_navegador(url: str) -> None:
+    if sys.platform == "darwin":
+        subprocess.Popen(
+            ["/usr/bin/open", url],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         return
+    webbrowser.open(url)
+
+
+def _avisar_mac(url: str) -> None:
+    if sys.platform != "darwin":
+        return
+    subprocess.Popen(
+        [
+            "/usr/bin/osascript", "-e",
+            f'display notification "{url}" with title "Lotto Fill" '
+            'subtitle "Aberto no navegador"',
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def _abrir_quando_pronto(host: str, port: int, url: str) -> None:
+    if not _esperar_porta(host, port):
+        print(f"O servidor não escutou em {url}")
+        return
+    _abrir_navegador(url)
+    _avisar_mac(url)
+
+
+def main(host: str = "127.0.0.1", port: int = 8765) -> None:
+    if not INDEX.is_file():
+        print(
+            "Interface não encontrada em caixa_apostas/webui/index.html.\n"
+            "Rode ./install.sh (Windows: install.bat) na pasta do projeto."
+        )
+        raise SystemExit(1)
+    if _porta_ocupada(host, port):
+        if _e_lotto_fill(host, port):
+            url = f"http://{host}:{port}/"
+            _abrir_navegador(url)
+            _avisar_mac(url)
+            print(f"Lotto Fill já estava aberto: {url}")
+            return
+        print(
+            f"A porta {port} está ocupada por outro programa. "
+            "Tentando a próxima."
+        )
+        port += 1
+        if _porta_ocupada(host, port):
+            print(
+                f"A porta {port} também está ocupada. Feche o outro processo e tente de novo.")
+            raise SystemExit(1)
+    url = f"http://{host}:{port}/"
     config = uvicorn.Config(
         app, host=host, port=port, log_level="warning", access_log=False)
     servidor = uvicorn.Server(config)
     controle.server = servidor
     threading.Thread(target=controle.vigiar, daemon=True).start()
-    threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    threading.Thread(
+        target=_abrir_quando_pronto, args=(host, port, url), daemon=True,
+    ).start()
     print(f"Lotto Fill aberto em {url}")
     print("Feche a aba do navegador para encerrar o aplicativo.")
     try:

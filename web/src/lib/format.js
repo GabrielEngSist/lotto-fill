@@ -11,6 +11,16 @@ export function reais(valor) {
   return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+export function slugArquivo(nome) {
+  const limpo = String(nome || "carrinho")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return limpo || "carrinho";
+}
+
 export function chaveDezenas(dezenas) {
   return (dezenas || []).map(Number).sort((a, b) => a - b).join("-");
 }

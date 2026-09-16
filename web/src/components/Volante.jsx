@@ -125,8 +125,8 @@ export function Volante({ s }) {
           Já tem uma planilha CSV?{" "}
           <Tip texto="O arquivo precisa das colunas Jogo, D1, D2… e Numeros. O Excel brasileiro (ponto e vírgula) também vale. Super Sete e Loteca entram por aqui." />
         </strong>
-        <p className="ajuda">Os jogos do arquivo entram direto no carrinho. Cabeçalho: Jogo, D1, D2, …, Numeros.</p>
-        <label className="btn escuro arquivo" data-tip="Lê um CSV da pasta do computador e adiciona os jogos válidos ao carrinho desta modalidade.">
+        <p className="ajuda">Os jogos do arquivo entram no carrinho para você inspecionar. Só grava em Meus dados se clicar em Salvar carrinho ou enviar com “Salvar como favorito” marcado.</p>
+        <label className="btn escuro arquivo" data-tip="Lê um CSV da pasta do computador e coloca os jogos no carrinho desta tela. Não salva ainda em Meus dados.">
           Importar CSV
           <input
             type="file"

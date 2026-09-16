@@ -1,12 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client.js";
 import { cacheDaModalidade, guardarResultadoCache } from "../lib/cache.js";
-import { chaveJogo, pad, reais, textoJogo } from "../lib/format.js";
+import { chaveJogo, pad, reais, slugArquivo, textoJogo } from "../lib/format.js";
 import { mediasProjecao, projetarPremios } from "../lib/projecao.js";
 import { faixasContempladas } from "../lib/format.js";
 
 function limiteSorteio(m) {
   return m?.sorteados || m?.min_dezenas || 0;
+}
+
+function payloadDoSalvo(item) {
+  return {
+    id: item.id,
+    modalidade: item.modalidade,
+    teimosinha: Number(item.teimosinha) || 0,
+    cotas: Math.max(1, Number(item.cotas) || 1),
+    nome: item.nome || "",
+    salvar_favorito: true,
+    jogos: item.jogos || [],
+  };
+}
+
+function baixarBlob(blob, nome) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = nome;
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 function extrasDe(modalidade, mes, time, trevos) {
@@ -36,6 +56,7 @@ export function useLottoFill() {
   const [selecionadoLista, setSelecionadoLista] = useState(null);
   const [nomeCarrinho, setNomeCarrinho] = useState("Meu carrinho");
   const [salvarFav, setSalvarFav] = useState(true);
+  const [salvoLocal, setSalvoLocal] = useState(false);
   const [teimosinha, setTeimosinha] = useState(0);
   const [cotas, setCotas] = useState(1);
   const [totais, setTotais] = useState({ total: "R$ 0,00", porCota: "1 cota(s) · R$ 0,00 por pessoa", cotas: 1 });
@@ -61,11 +82,17 @@ export function useLottoFill() {
   const [tutorialAberto, setTutorialAberto] = useState(false);
   const [tutorialIndice, setTutorialIndice] = useState(0);
   const [erroCarga, setErroCarga] = useState("");
+  const [carrinhosSalvos, setCarrinhosSalvos] = useState([]);
+  const [erroCarrinhos, setErroCarrinhos] = useState("");
+  const [carrinhoIdLocal, setCarrinhoIdLocal] = useState(null);
+  const [concursoAtual, setConcursoAtual] = useState(null);
 
   const jogosRef = useRef(jogos);
   jogosRef.current = jogos;
   const modalidadeRef = useRef(modalidade);
   modalidadeRef.current = modalidade;
+  const carrinhoIdRef = useRef(carrinhoIdLocal);
+  carrinhoIdRef.current = carrinhoIdLocal;
   const logRef = useRef("");
 
   const log = useCallback((msg) => {
@@ -81,6 +108,7 @@ export function useLottoFill() {
   const cotasAtuais = useCallback(() => Math.max(1, Number(cotas) || 1), [cotas]);
 
   const payload = useCallback(() => ({
+    id: carrinhoIdRef.current || undefined,
     modalidade: modalidadeRef.current?.chave,
     teimosinha: Number(teimosinha) || 0,
     cotas: cotasAtuais(),
@@ -88,6 +116,75 @@ export function useLottoFill() {
     salvar_favorito: salvarFav,
     jogos: jogosRef.current,
   }), [teimosinha, cotasAtuais, nomeCarrinho, salvarFav]);
+
+  const aplicarConcurso = useCallback((dados) => {
+    if (!dados) return;
+    setConcursoAtual((prev) => ({
+      ...(prev || {}),
+      ultimo_sorteado: dados.ultimo_sorteado ?? prev?.ultimo_sorteado ?? null,
+      concurso: dados.concurso ?? prev?.concurso ?? null,
+      concurso_enviado: dados.concurso_enviado ?? prev?.concurso_enviado ?? null,
+    }));
+  }, []);
+
+  const carregarConcursoAtual = useCallback(async (chave) => {
+    if (!chave) return null;
+    try {
+      const dados = await api.concursoAtual(chave);
+      aplicarConcurso(dados);
+      return dados;
+    } catch {
+      return null;
+    }
+  }, [aplicarConcurso]);
+
+  const carregarCarrinhosSalvos = useCallback(async () => {
+    try {
+      const lista = await api.carrinhos();
+      setCarrinhosSalvos(Array.isArray(lista) ? lista : []);
+      setErroCarrinhos("");
+    } catch (err) {
+      setErroCarrinhos(err.message || "Não li os carrinhos salvos.");
+    }
+  }, []);
+
+  const persistirCarrinho = useCallback(async (origem = "manual", lista, nome) => {
+    const atuais = lista ?? jogosRef.current;
+    if (!atuais.length || !modalidadeRef.current) return null;
+    const corpo = {
+      ...payload(),
+      jogos: atuais,
+      origem,
+      nome: nome || payload().nome,
+    };
+    const tentar = async (id) => api.salvarCarrinho({
+      ...corpo,
+      id: id || undefined,
+    });
+    try {
+      let salvo;
+      try {
+        salvo = await tentar(carrinhoIdRef.current);
+      } catch (err) {
+        if (err.status === 404 && carrinhoIdRef.current) {
+          carrinhoIdRef.current = null;
+          setCarrinhoIdLocal(null);
+          salvo = await tentar(null);
+        } else {
+          throw err;
+        }
+      }
+      carrinhoIdRef.current = salvo.id;
+      setCarrinhoIdLocal(salvo.id);
+      setCarrinhosSalvos((prev) => [salvo, ...prev.filter((c) => c.id !== salvo.id)]);
+      setSalvoLocal(true);
+      aplicarConcurso(salvo);
+      return salvo;
+    } catch (err) {
+      log(`Não gravei o carrinho: ${err.message || err}`);
+      return null;
+    }
+  }, [aplicarConcurso, log, payload]);
 
   const mostrarTotais = useCallback((dados) => {
     const n = dados.cotas || 1;
@@ -130,8 +227,13 @@ export function useLottoFill() {
       if (!confirm("O carrinho desta modalidade será esvaziado. Continuar?")) return;
       setJogos([]);
       jogosRef.current = [];
+      setSalvoLocal(false);
+      carrinhoIdRef.current = null;
+      setCarrinhoIdLocal(null);
     }
     setModalidade(m);
+    setConcursoAtual(null);
+    void carregarConcursoAtual(m.chave);
     setSelecionados([]);
     setTrevos([]);
     setMes(1);
@@ -160,7 +262,7 @@ export function useLottoFill() {
     setDigitados("");
     setPasso("Marque as dezenas e coloque no carrinho.");
     void simularSilencioso([]);
-  }, [modalidades, simularSilencioso]);
+  }, [carregarConcursoAtual, modalidades, simularSilencioso]);
 
   useEffect(() => {
     let vivo = true;
@@ -325,9 +427,11 @@ export function useLottoFill() {
     }
     const novos = [...jogosRef.current, jogo];
     setJogos(novos);
+    jogosRef.current = novos;
+    setSalvoLocal(false);
     limparVolante();
     log(`Jogo adicionado. Total no carrinho: ${novos.length}.`);
-    setPasso("Ajuste cotas/Teimosinha e envie, ou monte outro jogo.");
+    setPasso("Inspecione o carrinho ao lado. Ajuste cotas/Teimosinha e envie, ou monte outro jogo.");
   }, [selecionados, mes, time, trevos, limparVolante, log]);
 
   const removerSelecionado = useCallback(() => {
@@ -335,14 +439,21 @@ export function useLottoFill() {
       alert("Selecione um jogo na lista.");
       return;
     }
-    setJogos((prev) => prev.filter((_, i) => i !== selecionadoLista));
+    const restantes = jogosRef.current.filter((_, i) => i !== selecionadoLista);
+    setJogos(restantes);
+    jogosRef.current = restantes;
     setSelecionadoLista(null);
+    setSalvoLocal(false);
   }, [selecionadoLista]);
 
   const esvaziar = useCallback(() => {
     if (jogosRef.current.length && confirm("Esvaziar todos os jogos?")) {
       setJogos([]);
+      jogosRef.current = [];
       setSelecionadoLista(null);
+      setSalvoLocal(false);
+      carrinhoIdRef.current = null;
+      setCarrinhoIdLocal(null);
     }
   }, []);
 
@@ -354,7 +465,12 @@ export function useLottoFill() {
         quantidade: qtd,
         existentes: jogosRef.current,
       });
-      setJogos((prev) => [...prev, ...dados.jogos]);
+      setJogos((prev) => {
+        const mesclados = [...prev, ...dados.jogos];
+        jogosRef.current = mesclados;
+        return mesclados;
+      });
+      setSalvoLocal(false);
       log(`Surpresinha em lote: +${dados.jogos.length} jogo(s).`);
     } catch (err) {
       alert(err.message || "Não consegui gerar os jogos.");
@@ -384,7 +500,10 @@ export function useLottoFill() {
         existentes: jogosRef.current,
       });
       if (dados.erros?.length) alert(dados.erros.slice(0, 8).join("\n"));
-      setJogos((prev) => [...prev, ...dados.jogos]);
+      const mesclados = [...jogosRef.current, ...dados.jogos];
+      setJogos(mesclados);
+      jogosRef.current = mesclados;
+      setSalvoLocal(false);
       const ignorados = Number(dados.ignorados) || 0;
       const avisos = dados.avisos || [];
       log(`Importados ${dados.jogos.length} jogo(s) de ${arquivo.name}` +
@@ -392,10 +511,19 @@ export function useLottoFill() {
       if (avisos.length && !dados.erros?.length) {
         log(avisos.slice(0, 8).join("\n"));
       }
+      if (dados.jogos.length) {
+        const atual = String(nomeCarrinho || "").trim();
+        const nomeArquivo = arquivo.name.replace(/\.csv$/i, "");
+        const nome = (!atual || atual === modalidadeRef.current?.nome)
+          ? (nomeArquivo || atual)
+          : atual;
+        if (nome && nome !== atual) setNomeCarrinho(nome);
+        setPasso("Planilha no carrinho. Inspecione os jogos e salve ou envie.");
+      }
     } catch (err) {
       alert(err.message || "Não li a planilha.");
     }
-  }, [log]);
+  }, [log, nomeCarrinho]);
 
   const simular = useCallback(async () => {
     if (!jogosRef.current.length) {
@@ -462,14 +590,41 @@ export function useLottoFill() {
     if (!confirm(`Enviar ${jogosRef.current.length} jogo(s) ao site da Caixa?\nO pagamento continua no site oficial.`)) {
       return;
     }
+    const aba = window.open("about:blank", "_blank");
     try {
-      const dados = await api.enviar(payload());
-      log("Enviando ao site… o navegador da Caixa vai abrir.");
+      let salvo = null;
+      if (salvarFav) {
+        salvo = await persistirCarrinho("manual");
+        if (!salvo) log("Não gravei o carrinho local; sigo com o envio.");
+      }
+      const dados = await api.enviar({
+        ...payload(),
+        id: salvo?.id || carrinhoIdRef.current || undefined,
+      });
+      if (dados.concurso) {
+        aplicarConcurso({
+          ...dados,
+          concurso_enviado: dados.concurso,
+        });
+        log(`Enviando ao concurso ${dados.concurso} (último sorteio ${dados.ultimo_sorteado})… o navegador da Caixa vai abrir.`);
+      } else {
+        log("Enviando ao site… o navegador da Caixa vai abrir.");
+      }
+      if (dados.carrinho) {
+        setCarrinhosSalvos((prev) => [dados.carrinho, ...prev.filter((c) => c.id !== dados.carrinho.id)]);
+      }
+      if (dados.url && aba) {
+        aba.location.href = dados.url;
+        log(`Abrindo ${dados.url}`);
+      } else if (aba) {
+        aba.close();
+      }
       void acompanhar(dados.job_id);
     } catch (err) {
+      try { aba?.close(); } catch { /* popup bloqueado */ }
       alert(err.message || "Não comecei o envio.");
     }
-  }, [acompanhar, log, payload]);
+  }, [acompanhar, aplicarConcurso, log, payload, persistirCarrinho, salvarFav]);
 
   const aplicarResultado = useCallback((dados, m) => {
     setSorteio(dados.dezenas || []);
@@ -737,6 +892,125 @@ export function useLottoFill() {
     }
   }, []);
 
+  const salvarCarrinhoLocal = useCallback(async () => {
+    if (!jogosRef.current.length) {
+      alert("O carrinho está vazio.");
+      return;
+    }
+    const gravado = await persistirCarrinho("manual");
+    if (gravado) {
+      log(`Carrinho salvo: ${gravado.nome}` +
+        (gravado.concurso ? ` · concurso ${gravado.concurso}` : "") + ".");
+      setPasso("Carrinho gravado. Veja os jogos ao lado ou em Meus dados.");
+    } else {
+      alert("Não consegui salvar o carrinho.");
+    }
+  }, [log, persistirCarrinho]);
+
+  const marcarFavorito = useCallback((ligado) => {
+    setSalvarFav(Boolean(ligado));
+  }, []);
+
+  const excluirCarrinhoSalvo = useCallback(async (id, nome) => {
+    if (!confirm(`Excluir o carrinho “${nome}”? Essa ação não desfaz.`)) return;
+    try {
+      await api.excluirCarrinho(id);
+      setCarrinhosSalvos((prev) => prev.filter((c) => c.id !== id));
+      if (carrinhoIdRef.current === id) {
+        carrinhoIdRef.current = null;
+        setCarrinhoIdLocal(null);
+        setSalvoLocal(false);
+      }
+    } catch (err) {
+      alert(err.message || "Não excluí o carrinho.");
+    }
+  }, []);
+
+  const usarCarrinhoSalvo = useCallback((item) => {
+    if (!item) return false;
+    if (jogosRef.current.length) {
+      if (!confirm("Substituir os jogos atuais por este carrinho salvo?")) return false;
+    }
+    const m = modalidades.find((x) => x.chave === item.modalidade);
+    if (m) {
+      setModalidade(m);
+      setDezVolante(m.min_dezenas);
+      setDezLote(m.min_dezenas);
+      void carregarConcursoAtual(m.chave);
+    }
+    const jogos = item.jogos || [];
+    setJogos(jogos);
+    jogosRef.current = jogos;
+    setNomeCarrinho(item.nome || m?.nome || "Meu carrinho");
+    setTeimosinha(Number(item.teimosinha) || 0);
+    setCotas(Math.max(1, Number(item.cotas) || 1));
+    setSelecionadoLista(null);
+    setSelecionados([]);
+    setPasso("Carrinho carregado. Inspecione os jogos ao lado e envie, ou monte outro.");
+    setSalvoLocal(true);
+    carrinhoIdRef.current = item.id || null;
+    setCarrinhoIdLocal(item.id || null);
+    aplicarConcurso(item);
+    log(`Carrinho “${item.nome}” carregado (${jogos.length} jogo(s)` +
+      (item.concurso ? ` · criado para o concurso ${item.concurso}` : "") + ").");
+    return true;
+  }, [aplicarConcurso, carregarConcursoAtual, log, modalidades]);
+
+  const reenviarCarrinhoSalvo = useCallback(async (item) => {
+    const jogos = item?.jogos || [];
+    if (!jogos.length) {
+      alert("Este carrinho não tem jogos.");
+      return;
+    }
+    if (!confirm(`Reenviar “${item.nome}” (${jogos.length} jogo(s)) ao site da Caixa?\nO pagamento continua no site oficial.`)) {
+      return;
+    }
+    const aba = window.open("about:blank", "_blank");
+    try {
+      const dados = await api.enviar(payloadDoSalvo(item));
+      if (dados.concurso) {
+        log(`Reenviando “${item.nome}” ao concurso ${dados.concurso} (último sorteio ${dados.ultimo_sorteado})…`);
+      } else {
+        log(`Reenviando “${item.nome}”… o navegador da Caixa vai abrir.`);
+      }
+      if (dados.carrinho) {
+        setCarrinhosSalvos((prev) => [dados.carrinho, ...prev.filter((c) => c.id !== dados.carrinho.id)]);
+      }
+      if (dados.url && aba) aba.location.href = dados.url;
+      else if (aba) aba.close();
+      void acompanhar(dados.job_id);
+    } catch (err) {
+      try { aba?.close(); } catch { /* popup bloqueado */ }
+      alert(err.message || "Não comecei o reenvio.");
+    }
+  }, [acompanhar, log]);
+
+  const exportarCarrinhosCsv = useCallback(async (itens) => {
+    const lista = (itens || []).filter((c) => (c.jogos || []).length);
+    if (!lista.length) {
+      alert("Selecione ao menos um carrinho com jogos.");
+      return;
+    }
+    let ok = 0;
+    for (const item of lista) {
+      try {
+        const blob = await api.csv(payloadDoSalvo(item));
+        const slug = slugArquivo(item.nome);
+        baixarBlob(
+          blob,
+          `apostas_${item.modalidade}_${slug}_${item.jogos.length}jogos.csv`,
+        );
+        ok += 1;
+        if (lista.length > 1) {
+          await new Promise((r) => setTimeout(r, 400));
+        }
+      } catch (err) {
+        alert(`${item.nome}: ${err.message || "não gerei o CSV."}`);
+      }
+    }
+    if (ok) log(`${ok} planilha(s) baixada(s).`);
+  }, [log]);
+
   return {
     modalidades,
     modalidade,
@@ -766,6 +1040,7 @@ export function useLottoFill() {
     setNomeCarrinho,
     salvarFav,
     setSalvarFav,
+    marcarFavorito,
     teimosinha,
     setTeimosinha,
     cotas,
@@ -805,6 +1080,16 @@ export function useLottoFill() {
     setTutorialIndice,
     fecharTutorial,
     erroCarga,
+    concursoAtual,
+    carrinhoIdLocal,
+    carrinhosSalvos,
+    erroCarrinhos,
+    carregarCarrinhosSalvos,
+    salvarCarrinhoLocal,
+    excluirCarrinhoSalvo,
+    usarCarrinhoSalvo,
+    reenviarCarrinhoSalvo,
+    exportarCarrinhosCsv,
     statusVolante,
     statusSorteio,
     medias,

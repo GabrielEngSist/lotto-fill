@@ -6,6 +6,7 @@ from typing import Any
 
 from caixa_apostas import composition
 from caixa_apostas.application import commands, queries
+from caixa_apostas.domain.carrinho import CarrinhoSalvo
 from caixa_apostas.domain.conferencia import dezenas_do_sorteio
 from caixa_apostas.domain.geracao import pode_gerar
 from caixa_apostas.domain.jogo import Jogo
@@ -44,6 +45,10 @@ def modalidade_json(m: Modalidade) -> dict[str, Any]:
         "pode_gerar": pode_gerar(m),
         "sorteados": dezenas_do_sorteio(m),
     }
+
+
+def url_caixa(m: Modalidade) -> str:
+    return f"https://www.loteriasonline.caixa.gov.br/silce-web/#/{m.hash_path}"
 
 
 def jogo_de_json(item: dict[str, Any], linha: int = 0) -> Jogo:
@@ -192,20 +197,134 @@ def api_conferir(dados: dict[str, Any]) -> dict[str, Any]:
 
 
 def api_enviar(dados: dict[str, Any]) -> dict[str, Any]:
+    modalidade = _modalidade(dados)
+    cid = dados.get("id") or dados.get("carrinho_id")
+    item = None
+    if cid:
+        try:
+            item, info = commands.marcar_concurso_envio_command(
+                composition.carrinhos,
+                composition.resultados,
+                int(cid),
+                modalidade,
+            )
+        except (KeyError, TypeError, ValueError):
+            item = None
+            info = queries.identificar_concurso_aberto(
+                composition.resultados, modalidade)
+    else:
+        info = queries.identificar_concurso_aberto(
+            composition.resultados, modalidade)
     job_id = commands.enviar_apostas_command(
         jobs=composition.jobs,
         arquivos=composition.arquivos,
         sessao=composition.sessao,
         preenchimento=composition.preenchimento,
         raiz=composition.RAIZ,
-        modalidade=_modalidade(dados),
+        modalidade=modalidade,
         jogos=_jogos(dados),
         teimosinha=int(dados.get("teimosinha") or 0),
         nome=str(dados.get("nome") or "").strip(),
         salvar_favorito=bool(dados.get("salvar_favorito", True)),
     )
-    return {"ok": True, "job_id": job_id}
+    saida = {
+        "ok": True,
+        "job_id": job_id,
+        "url": url_caixa(modalidade),
+        "concurso": info.get("concurso"),
+        "ultimo_sorteado": info.get("ultimo_sorteado"),
+    }
+    if item is not None:
+        saida["carrinho"] = carrinho_json(item)
+    return saida
 
 
 def api_job(job_id: str) -> dict[str, Any]:
     return commands.consultar_job_query(composition.jobs, job_id)
+
+
+def carrinho_json(item: CarrinhoSalvo) -> dict[str, Any]:
+    try:
+        nome_mod = obter_modalidade(item.modalidade).nome
+    except Exception:
+        nome_mod = item.modalidade
+    return {
+        "id": item.id,
+        "nome": item.nome,
+        "modalidade": item.modalidade,
+        "modalidade_nome": nome_mod,
+        "teimosinha": item.teimosinha,
+        "cotas": item.cotas,
+        "origem": item.origem,
+        "criado_em": item.criado_em,
+        "concurso": item.concurso,
+        "ultimo_sorteado": item.ultimo_sorteado,
+        "concurso_enviado": item.concurso_enviado,
+        "enviado_em": item.enviado_em or None,
+        "jogos": [jogo_json(j) for j in item.jogos],
+    }
+
+
+def api_listar_carrinhos(modalidade: str | None = None) -> list[dict[str, Any]]:
+    return [
+        carrinho_json(item)
+        for item in queries.listar_carrinhos_query(
+            composition.carrinhos, modalidade)
+    ]
+
+
+def api_salvar_carrinho(dados: dict[str, Any]) -> dict[str, Any]:
+    cid = dados.get("id") or dados.get("carrinho_id")
+    try:
+        cid = int(cid) if cid not in (None, "", 0, "0") else None
+    except (TypeError, ValueError):
+        cid = None
+    item = commands.salvar_carrinho_command(
+        composition.carrinhos,
+        nome=str(dados.get("nome") or "").strip(),
+        modalidade=_modalidade(dados),
+        jogos=_jogos(dados),
+        teimosinha=int(dados.get("teimosinha") or 0),
+        cotas=int(dados.get("cotas") or 1),
+        origem=str(dados.get("origem") or "manual"),
+        carrinho_id=cid,
+        resultados=composition.resultados,
+    )
+    return {"ok": True, **carrinho_json(item)}
+
+
+def api_obter_carrinho(carrinho_id: int) -> dict[str, Any]:
+    return {
+        "ok": True,
+        **carrinho_json(
+            queries.obter_carrinho_query(composition.carrinhos, carrinho_id)
+        ),
+    }
+
+
+def api_concurso_atual(modalidade: str) -> dict[str, Any]:
+    return queries.identificar_concurso_aberto(
+        composition.resultados,
+        obter_modalidade(modalidade or "lotofacil"),
+    )
+
+
+def api_excluir_carrinho(carrinho_id: int) -> dict[str, Any]:
+    commands.excluir_carrinho_command(composition.carrinhos, carrinho_id)
+    return {"ok": True}
+
+
+def api_estatisticas(modalidade: str) -> dict[str, Any]:
+    return queries.estatisticas_query(
+        composition.resultados,
+        composition.carrinhos,
+        obter_modalidade(modalidade or "lotofacil"),
+    )
+
+
+def api_atualizar_resultados(dados: dict[str, Any]) -> dict[str, Any]:
+    return commands.atualizar_resultados_command(
+        composition.resultados,
+        _modalidade(dados),
+        quantidade=int(dados.get("quantidade") or 200),
+    )

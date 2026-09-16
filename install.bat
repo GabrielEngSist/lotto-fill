@@ -14,5 +14,5 @@ if %ERRORLEVEL%==0 (
   exit /b %ERRORLEVEL%
 )
 
-echo Erro: Python 3.10+ nao encontrado. Instale em https://www.python.org/downloads/ e rode de novo.
+echo Erro: Python 3.9+ nao encontrado. Instale em https://www.python.org/downloads/ e rode de novo.
 exit /b 1

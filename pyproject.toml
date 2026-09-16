@@ -7,7 +7,7 @@ name = "caixa-apostas"
 version = "1.1.0"
 description = "Preenche jogos no Loterias Online da Caixa a partir de um CSV"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 dependencies = [
   "playwright>=1.40.0",
   "browser-cookie3>=0.19.1",

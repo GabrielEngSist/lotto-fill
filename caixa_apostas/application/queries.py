@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from caixa_apostas.application.ports import ArquivoJogosPort, ResultadoLoteriaPort
+from caixa_apostas.application.ports import (
+    ArquivoJogosPort,
+    CarrinhosPort,
+    ResultadoLoteriaPort,
+)
+from caixa_apostas.domain.carrinho import CarrinhoSalvo
+from caixa_apostas.domain.estatisticas import chaves_da_familia, montar_estatisticas
 from caixa_apostas.domain.conferencia import (
     conferir_jogos,
     estimar_volante,
@@ -34,6 +40,74 @@ from caixa_apostas.domain.simulacao import (
 
 def listar_modalidades_query() -> list[Modalidade]:
     return list(listar_modalidades())
+
+
+def listar_carrinhos_query(
+    carrinhos: CarrinhosPort,
+    modalidade: str | None = None,
+) -> list[CarrinhoSalvo]:
+    chave = str(modalidade).strip() if modalidade else None
+    return carrinhos.listar(chave or None)
+
+
+def identificar_concurso_aberto(
+    resultados: ResultadoLoteriaPort,
+    modalidade: Modalidade,
+    timeout: float = 8.0,
+) -> dict[str, Any]:
+    """Último resultado publicado na Caixa + 1 = concurso em aberto."""
+    ultimo = None
+    proximo = None
+    try:
+        res = resultados.buscar(modalidade, None, timeout)
+    except Exception:
+        res = None
+    if res is not None and res.encontrado and res.numero:
+        ultimo = int(res.numero)
+        if res.proximo not in (None, "", 0, "0"):
+            try:
+                proximo = int(res.proximo)
+            except (TypeError, ValueError):
+                proximo = None
+    if ultimo is None:
+        try:
+            locais = resultados.listar_locais(modalidade)
+        except Exception:
+            locais = []
+        nums = [int(r.numero) for r in locais if getattr(r, "numero", None)]
+        if nums:
+            ultimo = max(nums)
+    if ultimo is None:
+        return {"ok": False, "ultimo_sorteado": None, "concurso": None}
+    return {
+        "ok": True,
+        "ultimo_sorteado": ultimo,
+        "concurso": concurso_atual_da_serie(ultimo, proximo),
+    }
+
+
+def estatisticas_query(
+    resultados: ResultadoLoteriaPort,
+    carrinhos: CarrinhosPort,
+    modalidade: Modalidade,
+) -> dict[str, Any]:
+    oficiais = resultados.listar_locais(modalidade)
+    familia = chaves_da_familia(modalidade)
+    jogos: list[Jogo] = []
+    for carrinho in carrinhos.listar():
+        if carrinho.modalidade in familia:
+            jogos.extend(carrinho.jogos)
+    return montar_estatisticas(modalidade, oficiais, jogos)
+
+
+def obter_carrinho_query(
+    carrinhos: CarrinhosPort,
+    carrinho_id: int,
+) -> CarrinhoSalvo:
+    item = carrinhos.obter(int(carrinho_id))
+    if item is None:
+        raise KeyError("carrinho não encontrado")
+    return item
 
 
 def parsear_csv_query(
