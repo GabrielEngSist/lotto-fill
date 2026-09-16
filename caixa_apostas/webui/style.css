@@ -68,6 +68,45 @@ body {
 @media (max-width: 900px) {
   .grade { grid-template-columns: 1fr; }
 }
+.resultado { grid-column: 1 / -1; }
+.bola.sorteada {
+  background: var(--amarelo);
+  border-color: #e0a200;
+  color: var(--azul-escuro);
+}
+.painel-conf { margin-top: 16px; }
+.painel-conf table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.painel-conf th, .painel-conf td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--borda);
+}
+.painel-conf th { color: var(--azul-escuro); }
+.painel-conf .dir { text-align: right; }
+.painel-conf .ganho { font-size: 24px; font-weight: 800; color: var(--verde); margin: 12px 0 0; }
+.lista-conf tr.jogo { cursor: pointer; }
+.lista-conf tr.jogo:hover { background: #e8f1fa; }
+.lista-conf tr.jogo.aberta { background: #dceaf7; }
+.lista-conf tr.detalhe td {
+  background: #f4f7fb;
+  font-size: 13px;
+  padding: 12px 10px 16px;
+}
+.lista-conf .detalhe-jogo { margin: 0; }
+.lista-conf .detalhe .ganho { font-size: 16px; margin-top: 8px; }
+.lista-premios { margin: 12px 0 0; padding: 0; list-style: none; }
+.lista-premios li { padding: 6px 0; border-bottom: 1px solid #eef2f6; }
+.regras-lista { margin: 8px 0 12px; padding-left: 1.2em; }
+.regras-lista li { margin: 3px 0; font-size: 13px; }
+.estimativa {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--borda);
+}
 
 .card {
   background: var(--card);

@@ -92,7 +92,7 @@
       <input id="teimosinha" type="number" min="0" max="12" value="0" data-tip="Número de concursos extras. 0 não cobra a mais. 1 cobra o dobro, 2 o triplo, e assim por diante.">
 
       <label class="rotulo" for="cotas">Cotas do bolão
-        <span class="tip" tabindex="0" data-tip="Em quantas pessoas o valor total será dividido. Não muda o que a Caixa cobra: só mostra quanto cada um deve. Ex.: R$ 7,00 em 2 cotas = R$ 3,50 por pessoa.">?</span>
+        <span class="tip" tabindex="0" data-tip="Em quantas pessoas o valor total será dividido. Vale para o preço do carrinho e também para a estimativa de prêmio (cada faixa ÷ cotas). Ex.: R$ 7,00 em 2 cotas = R$ 3,50 por pessoa.">?</span>
       </label>
       <p class="ajuda">Quantas pessoas entram neste jogo. O valor por pessoa aparece embaixo.</p>
       <input id="cotas" type="number" min="1" max="100" value="1" data-tip="1 = só você. 4 = o total dividido por quatro pessoas.">
@@ -130,6 +130,56 @@
       <button type="button" class="btn escuro bloco" id="btn-planilha" data-tip="Baixa um CSV com os jogos do carrinho, no mesmo formato que o Importar CSV aceita.">Gerar planilha</button>
       <button type="button" class="btn verde bloco" id="btn-enviar" data-tip="Abre o site oficial e marca os jogos no carrinho de lá. Você precisa estar logado no Loterias Online. O pagamento (Pix, cartão) é só no site da Caixa.">Enviar ao site da Caixa</button>
     </aside>
+
+    <section class="card resultado">
+      <div class="card-cab">
+        <h2>Conferir resultado</h2>
+        <p class="ajuda">Informe o número do concurso já sorteado. O programa busca as dezenas e o rateio na Caixa e compara com os jogos do carrinho.</p>
+      </div>
+      <div class="linha">
+        <label class="rotulo" for="num-concurso" style="margin-top:0">Número do concurso
+          <span class="tip" tabindex="0" data-tip="É o número do sorteio (ex.: 3230 na Lotofácil), não o da modalidade. Se a Caixa ainda não publicou, o volante amarelo abaixo fica livre para você marcar.">?</span>
+        </label>
+      </div>
+      <div class="linha">
+        <input id="num-concurso" type="number" min="1" placeholder="em branco = o último" data-tip="Número oficial do concurso. Vazio busca o último sorteado na API da modalidade.">
+        <button type="button" class="btn azul" id="btn-buscar-resultado" data-tip="Consulta a API da Caixa e preenche o volante do resultado e a tabela de rateio. Sem número, usa o último concurso.">Buscar resultado</button>
+        <button type="button" class="btn laranja" id="btn-conferir" data-tip="Compara cada jogo do carrinho com as dezenas do volante amarelo e soma os prêmios pelo rateio publicado.">Conferir jogos</button>
+      </div>
+      <p id="status-resultado" class="ajuda">Digite o concurso e clique em Buscar resultado.</p>
+      <div id="extras-sorteio"></div>
+      <p class="rotulo">Volante do resultado
+        <span class="tip" tabindex="0" data-tip="Reservado para o sorteio. Se a API não achar o concurso, marque aqui as dezenas sorteadas para conferir os acertos mesmo sem rateio.">?</span>
+      </p>
+      <div id="bolas-sorteio" class="bolas" role="group" aria-label="Volante do resultado"></div>
+      <p id="status-sorteio" class="status"></p>
+      <div id="bloco-sorteio-2" hidden>
+        <p class="rotulo">2º sorteio (Dupla Sena)</p>
+        <div id="bolas-sorteio-2" class="bolas"></div>
+      </div>
+      <div id="painel-conferencia" class="painel-conf" hidden></div>
+
+      <div class="estimativa">
+        <p class="rotulo">Estimativa pela média dos últimos concursos
+          <span class="tip" tabindex="0" data-tip="Busca os últimos N sorteios, tira a média de ganhadores e da fatia de cada faixa (quanto da premiação foi para 15, 14, 13…) e estima o valor do volante que você marcou à esquerda.">?</span>
+        </p>
+        <p class="ajuda">O campo <b>Até o concurso</b> é o último sorteio publicado (ex.: 3779). A estimativa vale para o <b>concurso atual</b> seguinte (3780). Se esse concurso for da Independência, da Mega da Virada ou da Quina de São João, as fatias especiais entram no cálculo. O histórico só informa a quantidade média de ganhadores. Na Lotofácil comum, 11/12/13 são fixos; 14 e 15 recebem percentual do restante (62% para 15, ou 72% se termina em 0; na Independência, 87% para 15). Informe o prêmio atual da 1ª faixa. Resultados já consultados ficam salvos neste navegador e não são baixados de novo.</p>
+        <div class="linha">
+          <label>Últimos concursos
+            <input id="hist-n" type="number" min="1" max="40" value="10" data-tip="Quantos sorteios entram na média. Ex.: 10 = os 10 mais recentes.">
+          </label>
+          <label>Até o concurso
+            <input id="hist-ultimo" type="number" min="1" placeholder="em branco = o último" data-tip="Último sorteio da série. Em branco, busco o mais recente na Caixa. O concurso atual da estimativa é esse número + 1 (3779 → 3780).">
+          </label>
+          <label>Prêmio atual (1ª faixa)
+            <input id="hist-premio" type="text" inputmode="decimal" placeholder="Ex.: 1.500.000,00" data-tip="Cole a estimativa da 1ª faixa da Caixa (15 acertos, sena, quina…). Eu reverto esse valor para a arrecadação e aplico as regras oficiais. Aceita 1500000 ou 1.500.000,00.">
+          </label>
+          <button type="button" class="btn azul" id="btn-estimar" data-tip="Calcula ganhadores médios, aplica as fatias no prêmio informado (se houver) e estima o valor do seu volante.">Estimar prêmio médio</button>
+        </div>
+        <p id="status-estimativa" class="ajuda"></p>
+        <div id="painel-estimativa" class="painel-conf" hidden></div>
+      </div>
+    </section>
   </main>
 
   <footer class="rodape">

@@ -1,3 +1,3 @@
-from caixa_apostas.cli import main
+from caixa_apostas.presentation.cli import main
 
 raise SystemExit(main())

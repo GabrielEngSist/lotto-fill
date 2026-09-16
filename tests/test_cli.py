@@ -1,5 +1,5 @@
 from caixa_apostas.cli import main, perguntar_modalidade
-from caixa_apostas.favorito import nome_favorito_padrao
+from caixa_apostas.domain.favorito import nome_favorito_padrao
 
 
 def test_listar_modalidades(capsys):
@@ -117,8 +117,8 @@ def test_dry_run_config_espacada_na_ordem(tmp_path, capsys):
     assert codigo == 0
     out = capsys.readouterr().out
     assert "5 jogo(s) prontos" in out
-    from caixa_apostas.csv_parser import ler_csv
-    from caixa_apostas.modalidades import obter_modalidade
+    from caixa_apostas.infrastructure.csv_jogos import ler_csv
+    from caixa_apostas.domain.modalidade import obter_modalidade
 
     jogos = ler_csv(saida, obter_modalidade("lotofacil")).jogos
     assert [len(j.dezenas) for j in jogos] == [18, 18, 20, 15, 15]

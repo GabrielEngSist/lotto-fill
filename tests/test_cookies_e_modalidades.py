@@ -1,10 +1,15 @@
-from caixa_apostas.cookies import (
+from caixa_apostas.infrastructure.cookies import (
     carregar_cookies,
     parse_cookie_header,
     parse_json_cookies,
     parse_netscape,
 )
-from caixa_apostas.modalidades import especial_de, obter_modalidade
+from caixa_apostas.domain.modalidade import (
+    concurso_atual_da_serie,
+    especial_de,
+    modalidade_para_concurso,
+    obter_modalidade,
+)
 
 
 def test_aliases_modalidade():
@@ -25,6 +30,34 @@ def test_especial_da_mesma_familia():
     assert especial_de(obter_modalidade("quina")).chave == "quina-sao-joao"
     assert especial_de(obter_modalidade("lotofacil-independencia")) is None
     assert especial_de(obter_modalidade("lotomania")) is None
+
+
+def test_concurso_atual_e_especiais():
+    assert concurso_atual_da_serie(3779) == 3780
+    assert concurso_atual_da_serie(3779, 3780) == 3780
+    loto = obter_modalidade("lotofacil")
+    assert modalidade_para_concurso(
+        loto, 3780,
+        data_ultimo="03/09/2026",
+        data_proximo="15/09/2026",
+    ).chave == "lotofacil-independencia"
+    assert modalidade_para_concurso(
+        loto, 3771,
+        data_ultimo="24/08/2026",
+        data_proximo="25/08/2026",
+    ).chave == "lotofacil"
+    mega = obter_modalidade("mega-sena")
+    assert modalidade_para_concurso(
+        mega, 2800,
+        data_ultimo="28/12/2026",
+        data_proximo="31/12/2026",
+    ).chave == "mega-da-virada"
+    assert modalidade_para_concurso(
+        obter_modalidade("lotofacil-independencia"),
+        1,
+        data_ultimo="01/01/2026",
+        data_proximo="02/01/2026",
+    ).chave == "lotofacil-independencia"
 
 
 def test_parse_cookie_header():

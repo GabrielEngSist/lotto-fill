@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from caixa_apostas.navegador_cookies import (
+from caixa_apostas.infrastructure.cookies_navegador import (
     SessaoNavegador,
     buscar_cookies_navegador,
     dominio_loterias,

@@ -2,8 +2,8 @@ import math
 import random
 from pathlib import Path
 
-from caixa_apostas.csv_parser import escrever_csv, ler_csv, validar_jogos
-from caixa_apostas.gerador import (
+from caixa_apostas.infrastructure.csv_jogos import escrever_csv, ler_csv, validar_jogos
+from caixa_apostas.domain.geracao import (
     Configuracao,
     aplicar_configs_ao_restante,
     completar_ate_limite,
@@ -11,8 +11,8 @@ from caixa_apostas.gerador import (
     parse_config,
     parse_configs,
 )
-from caixa_apostas.modalidades import obter_modalidade
-from caixa_apostas.simulador import (
+from caixa_apostas.domain.modalidade import obter_modalidade
+from caixa_apostas.domain.simulacao import (
     custo_com_teimosinha,
     formatar_reais,
     hipergeometrica,
@@ -120,7 +120,7 @@ def test_escrever_e_ler_csv(tmp_path: Path):
     caminho = tmp_path / "saida.csv"
     escrever_csv(caminho, jogos, loto)
     leitura = ler_csv(caminho, loto)
-    validos, erros = validar_jogos(leitura.jogos, loto)
+    validos, erros = validar_jogos(leitura.jogos, loto)[:2]
     assert erros == []
     assert len(validos) == 3
     assert [tuple(j.dezenas) for j in validos] == [
