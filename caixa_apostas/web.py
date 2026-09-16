@@ -1,5 +1,6 @@
-"""Compat: a interface web mora em presentation.web."""
+"""Compat: a interface web mora em presentation.web / presentation.api."""
 
+from caixa_apostas.presentation.api.app import app, main
 from caixa_apostas.presentation.web.json_api import (
     api_conferir,
     api_csv,
@@ -15,7 +16,6 @@ from caixa_apostas.presentation.web.json_api import (
     jogo_json,
     modalidade_json,
 )
-from caixa_apostas.presentation.web.server import main
 
 __all__ = [
     "api_conferir",
@@ -28,6 +28,7 @@ __all__ = [
     "api_resultado",
     "api_simular",
     "api_surpresinha",
+    "app",
     "jogo_de_json",
     "jogo_json",
     "main",

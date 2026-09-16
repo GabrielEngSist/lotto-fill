@@ -1,0 +1,830 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api/client.js";
+import { cacheDaModalidade, guardarResultadoCache } from "../lib/cache.js";
+import { chaveJogo, pad, reais, textoJogo } from "../lib/format.js";
+import { mediasProjecao, projetarPremios } from "../lib/projecao.js";
+import { faixasContempladas } from "../lib/format.js";
+
+function limiteSorteio(m) {
+  return m?.sorteados || m?.min_dezenas || 0;
+}
+
+function extrasDe(modalidade, mes, time, trevos) {
+  const extra = modalidade?.extra;
+  if (extra === "mes") return { mes: Number(mes) };
+  if (extra === "time") return { time: Number(time) };
+  if (extra === "trevos") {
+    if (trevos.length !== 2) throw new Error("Escolha 2 trevos para a +Milionária.");
+    return { trevos: [...trevos].sort((a, b) => a - b) };
+  }
+  return {};
+}
+
+export function useLottoFill() {
+  const [modalidades, setModalidades] = useState([]);
+  const [modalidade, setModalidade] = useState(null);
+  const [selecionados, setSelecionados] = useState([]);
+  const [trevos, setTrevos] = useState([]);
+  const [mes, setMes] = useState(1);
+  const [time, setTime] = useState(1);
+  const [digitados, setDigitados] = useState("");
+  const [dezVolante, setDezVolante] = useState(15);
+  const [dezLote, setDezLote] = useState(15);
+  const [qtdLote, setQtdLote] = useState(5);
+  const [completar, setCompletar] = useState(10);
+  const [jogos, setJogos] = useState([]);
+  const [selecionadoLista, setSelecionadoLista] = useState(null);
+  const [nomeCarrinho, setNomeCarrinho] = useState("Meu carrinho");
+  const [salvarFav, setSalvarFav] = useState(true);
+  const [teimosinha, setTeimosinha] = useState(0);
+  const [cotas, setCotas] = useState(1);
+  const [totais, setTotais] = useState({ total: "R$ 0,00", porCota: "1 cota(s) · R$ 0,00 por pessoa", cotas: 1 });
+  const [logTexto, setLogTexto] = useState("");
+  const [passo, setPasso] = useState("Escolha o concurso, marque as dezenas e coloque no carrinho.");
+  const [numConcurso, setNumConcurso] = useState("");
+  const [statusResultado, setStatusResultado] = useState("Digite o concurso e clique em Buscar resultado.");
+  const [sorteio, setSorteio] = useState([]);
+  const [sorteio2, setSorteio2] = useState([]);
+  const [colunasSorteio, setColunasSorteio] = useState(["", "", "", "", "", "", ""]);
+  const [trevosSorteio, setTrevosSorteio] = useState([]);
+  const [mesSorteio, setMesSorteio] = useState(1);
+  const [timeSorteio, setTimeSorteio] = useState("");
+  const [timeNome, setTimeNome] = useState("");
+  const [rateio, setRateio] = useState([]);
+  const [conferencia, setConferencia] = useState(null);
+  const [estimativa, setEstimativa] = useState(null);
+  const [confAberta, setConfAberta] = useState(null);
+  const [histN, setHistN] = useState(10);
+  const [histUltimo, setHistUltimo] = useState("");
+  const [histPremio, setHistPremio] = useState("");
+  const [statusEstimativa, setStatusEstimativa] = useState("");
+  const [tutorialAberto, setTutorialAberto] = useState(false);
+  const [tutorialIndice, setTutorialIndice] = useState(0);
+  const [erroCarga, setErroCarga] = useState("");
+
+  const jogosRef = useRef(jogos);
+  jogosRef.current = jogos;
+  const modalidadeRef = useRef(modalidade);
+  modalidadeRef.current = modalidade;
+  const logRef = useRef("");
+
+  const log = useCallback((msg) => {
+    logRef.current = logRef.current ? `${logRef.current}\n${msg}` : msg;
+    setLogTexto(logRef.current);
+  }, []);
+
+  const substituirLog = useCallback((msg) => {
+    logRef.current = msg;
+    setLogTexto(msg);
+  }, []);
+
+  const cotasAtuais = useCallback(() => Math.max(1, Number(cotas) || 1), [cotas]);
+
+  const payload = useCallback(() => ({
+    modalidade: modalidadeRef.current?.chave,
+    teimosinha: Number(teimosinha) || 0,
+    cotas: cotasAtuais(),
+    nome: nomeCarrinho,
+    salvar_favorito: salvarFav,
+    jogos: jogosRef.current,
+  }), [teimosinha, cotasAtuais, nomeCarrinho, salvarFav]);
+
+  const mostrarTotais = useCallback((dados) => {
+    const n = dados.cotas || 1;
+    setTotais({
+      total: dados.total,
+      cotas: n,
+      porCota: n === 1
+        ? `1 cota · ${dados.por_cota} (só você)`
+        : `${n} cotas · ${dados.por_cota} por pessoa`,
+    });
+  }, []);
+
+  const simularSilencioso = useCallback(async (lista) => {
+    const atuais = lista ?? jogosRef.current;
+    const nCotas = Math.max(1, Number(cotas) || 1);
+    if (!atuais.length) {
+      setTotais({
+        total: "R$ 0,00",
+        cotas: nCotas,
+        porCota: `${nCotas} cota(s) · R$ 0,00 por pessoa`,
+      });
+      return;
+    }
+    try {
+      const dados = await api.simular({
+        ...payload(),
+        jogos: atuais,
+        cotas: nCotas,
+      });
+      mostrarTotais(dados);
+    } catch {
+      /* silêncio como no original */
+    }
+  }, [cotas, mostrarTotais, payload]);
+
+  const escolher = useCallback((chave, atuais = modalidades) => {
+    const m = atuais.find((x) => x.chave === chave);
+    if (!m) return;
+    if (jogosRef.current.length && modalidadeRef.current && modalidadeRef.current.chave !== chave) {
+      if (!confirm("O carrinho desta modalidade será esvaziado. Continuar?")) return;
+      setJogos([]);
+      jogosRef.current = [];
+    }
+    setModalidade(m);
+    setSelecionados([]);
+    setTrevos([]);
+    setMes(1);
+    setTime(1);
+    setSorteio([]);
+    setSorteio2([]);
+    setColunasSorteio(["", "", "", "", "", "", ""]);
+    setTrevosSorteio([]);
+    setRateio([]);
+    setTimeNome("");
+    setTimeSorteio("");
+    setConferencia(null);
+    setEstimativa(null);
+    setConfAberta(null);
+    setStatusResultado("Digite o concurso e clique em Buscar resultado.");
+    setStatusEstimativa("");
+    setDezVolante(m.min_dezenas);
+    setDezLote(m.min_dezenas);
+    setNomeCarrinho((atual) => {
+      if (!atual || atual === "Meu carrinho" || atuais.some((x) => x.nome === atual)) {
+        return m.nome;
+      }
+      return atual;
+    });
+    setSelecionadoLista(null);
+    setDigitados("");
+    setPasso("Marque as dezenas e coloque no carrinho.");
+    void simularSilencioso([]);
+  }, [modalidades, simularSilencioso]);
+
+  useEffect(() => {
+    let vivo = true;
+    api.modalidades()
+      .then((lista) => {
+        if (!vivo) return;
+        setModalidades(lista);
+        const loto = lista.find((m) => m.chave === "lotofacil") || lista[0];
+        if (loto) escolher(loto.chave, lista);
+        try {
+          if (!localStorage.getItem("lottofill-viu-tutorial")) {
+            setTutorialAberto(true);
+            setTutorialIndice(0);
+          }
+        } catch {
+          /* modo privado */
+        }
+      })
+      .catch((err) => {
+        if (!vivo) return;
+        setErroCarga(String(err));
+        log(`Erro ao carregar: ${err}`);
+      });
+    return () => { vivo = false; };
+    // carrega uma vez; escolher recebe a lista da API
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const bater = () => { api.vivo(); };
+    bater();
+    const id = setInterval(bater, 2500);
+    const onShow = () => bater();
+    const onHide = () => api.sair();
+    window.addEventListener("pageshow", onShow);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, []);
+
+  useEffect(() => {
+    void simularSilencioso(jogos);
+  }, [jogos, teimosinha, cotas, simularSilencioso]);
+
+  const toggleDezena = useCallback((n) => {
+    const m = modalidadeRef.current;
+    if (!m) return;
+    setSelecionados((prev) => {
+      if (prev.includes(n)) return prev.filter((x) => x !== n);
+      if (prev.length >= m.max_dezenas) {
+        alert(`${m.nome} aceita no máximo ${m.max_dezenas} dezenas.`);
+        return prev;
+      }
+      return [...prev, n];
+    });
+  }, []);
+
+  const toggleTrevo = useCallback((n) => {
+    setTrevos((prev) => {
+      if (prev.includes(n)) return prev.filter((x) => x !== n);
+      if (prev.length >= 2) return prev;
+      return [...prev, n];
+    });
+  }, []);
+
+  const toggleTrevoSorteio = useCallback((n) => {
+    setTrevosSorteio((prev) => {
+      if (prev.includes(n)) return prev.filter((x) => x !== n);
+      if (prev.length >= 2) return prev;
+      return [...prev, n];
+    });
+  }, []);
+
+  const toggleSorteio = useCallback((n, segundo = false) => {
+    const m = modalidadeRef.current;
+    const max = limiteSorteio(m);
+    const setter = segundo ? setSorteio2 : setSorteio;
+    setter((prev) => {
+      if (prev.includes(n)) return prev.filter((x) => x !== n);
+      if (prev.length >= max) {
+        alert(`O sorteio tem ${max} dezenas.`);
+        return prev;
+      }
+      return [...prev, n];
+    });
+  }, []);
+
+  const limparVolante = useCallback(() => {
+    setSelecionados([]);
+    setDigitados("");
+  }, []);
+
+  const marcarDigitados = useCallback(() => {
+    const m = modalidadeRef.current;
+    const partes = digitados.replace(/[,;]/g, " ").trim().split(/\s+/).filter(Boolean);
+    const nums = partes.map((p) => Number(p));
+    if (nums.some((n) => Number.isNaN(n))) {
+      alert("Use só números, separados por espaço. Ex.: 01 05 12");
+      return;
+    }
+    const escolhidos = [];
+    for (const n of nums) {
+      if (n >= m.dezena_min && n <= m.dezena_max && escolhidos.length < m.max_dezenas && !escolhidos.includes(n)) {
+        escolhidos.push(n);
+      }
+    }
+    setSelecionados(escolhidos);
+  }, [digitados]);
+
+  const surpresinha = useCallback(async () => {
+    const m = modalidadeRef.current;
+    if (!m.pode_gerar || m.extra === "colunas" || m.extra === "loteca") {
+      alert("Neste concurso use Mais jogos ou importe uma planilha.");
+      return;
+    }
+    try {
+      const dados = await api.surpresinha({
+        modalidade: m.chave,
+        dezenas: Number(dezVolante),
+        quantidade: 1,
+        existentes: jogosRef.current,
+      });
+      const jogo = dados.jogos[0];
+      setSelecionados(jogo.dezenas);
+      if (jogo.extras?.mes) setMes(Number(jogo.extras.mes));
+      if (jogo.extras?.time) setTime(Number(jogo.extras.time));
+      if (jogo.extras?.trevos) setTrevos(jogo.extras.trevos);
+    } catch (err) {
+      alert(err.message || "Não consegui gerar o jogo.");
+    }
+  }, [dezVolante]);
+
+  const colocarCarrinho = useCallback(() => {
+    const m = modalidadeRef.current;
+    if (m.extra === "colunas" || m.extra === "loteca") {
+      alert("Importe uma planilha ou use Mais jogos.");
+      return;
+    }
+    if (selecionados.length < m.min_dezenas) {
+      alert(`Marque pelo menos ${m.min_dezenas} dezenas (estão ${selecionados.length}).`);
+      return;
+    }
+    let extras;
+    try {
+      extras = extrasDe(m, mes, time, trevos);
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+    const dezenas = [...selecionados].sort((a, b) => a - b);
+    const jogo = {
+      identificador: dezenas.map((n) => pad(n, m.largura_digitos)).join(""),
+      dezenas,
+      extras,
+    };
+    if (jogosRef.current.some((j) => chaveJogo(j) === chaveJogo(jogo))) {
+      log("Aposta repetida, ignorada.");
+      return;
+    }
+    const novos = [...jogosRef.current, jogo];
+    setJogos(novos);
+    limparVolante();
+    log(`Jogo adicionado. Total no carrinho: ${novos.length}.`);
+    setPasso("Ajuste cotas/Teimosinha e envie, ou monte outro jogo.");
+  }, [selecionados, mes, time, trevos, limparVolante, log]);
+
+  const removerSelecionado = useCallback(() => {
+    if (selecionadoLista == null) {
+      alert("Selecione um jogo na lista.");
+      return;
+    }
+    setJogos((prev) => prev.filter((_, i) => i !== selecionadoLista));
+    setSelecionadoLista(null);
+  }, [selecionadoLista]);
+
+  const esvaziar = useCallback(() => {
+    if (jogosRef.current.length && confirm("Esvaziar todos os jogos?")) {
+      setJogos([]);
+      setSelecionadoLista(null);
+    }
+  }, []);
+
+  const surpresinhaLote = useCallback(async (qtd, dez) => {
+    try {
+      const dados = await api.surpresinha({
+        modalidade: modalidadeRef.current.chave,
+        dezenas: dez,
+        quantidade: qtd,
+        existentes: jogosRef.current,
+      });
+      setJogos((prev) => [...prev, ...dados.jogos]);
+      log(`Surpresinha em lote: +${dados.jogos.length} jogo(s).`);
+    } catch (err) {
+      alert(err.message || "Não consegui gerar os jogos.");
+    }
+  }, [log]);
+
+  const gerarLote = useCallback(() => {
+    void surpresinhaLote(Number(qtdLote), Number(dezLote));
+  }, [qtdLote, dezLote, surpresinhaLote]);
+
+  const completarCarrinho = useCallback(() => {
+    const alvo = Number(completar);
+    if (jogosRef.current.length >= alvo) {
+      alert(`Já existem ${jogosRef.current.length} jogo(s).`);
+      return;
+    }
+    void surpresinhaLote(alvo - jogosRef.current.length, modalidadeRef.current.min_dezenas);
+  }, [completar, surpresinhaLote]);
+
+  const importarCsv = useCallback(async (arquivo) => {
+    try {
+      const csv = await arquivo.text();
+      const dados = await api.parseCsv({
+        modalidade: modalidadeRef.current.chave,
+        csv,
+        nome: arquivo.name,
+        existentes: jogosRef.current,
+      });
+      if (dados.erros?.length) alert(dados.erros.slice(0, 8).join("\n"));
+      setJogos((prev) => [...prev, ...dados.jogos]);
+      const ignorados = Number(dados.ignorados) || 0;
+      const avisos = dados.avisos || [];
+      log(`Importados ${dados.jogos.length} jogo(s) de ${arquivo.name}` +
+        (ignorados ? ` · ${ignorados} repetida(s) ignorada(s)` : ""));
+      if (avisos.length && !dados.erros?.length) {
+        log(avisos.slice(0, 8).join("\n"));
+      }
+    } catch (err) {
+      alert(err.message || "Não li a planilha.");
+    }
+  }, [log]);
+
+  const simular = useCallback(async () => {
+    if (!jogosRef.current.length) {
+      alert("O carrinho está vazio.");
+      return;
+    }
+    try {
+      const dados = await api.simular(payload());
+      mostrarTotais(dados);
+      substituirLog([
+        `${dados.quantidade} jogo(s) · subtotal ${dados.subtotal}`,
+        dados.teimosinha
+          ? `Teimosinha +${dados.teimosinha} · total ${dados.total}`
+          : `Total ${dados.total}`,
+        `${dados.cotas} cota(s) · ${dados.por_cota} por pessoa`,
+        `Chance de pelo menos um prêmio: ${dados.chance_premio}`,
+        `Chance de ${dados.acertos_maximo} acertos: ${dados.chance_max}`,
+        "",
+        ...dados.linhas,
+      ].join("\n"));
+    } catch (err) {
+      alert(err.message || "Falha na simulação.");
+    }
+  }, [mostrarTotais, payload, substituirLog]);
+
+  const baixarPlanilha = useCallback(async () => {
+    if (!jogosRef.current.length) {
+      alert("O carrinho está vazio.");
+      return;
+    }
+    try {
+      const blob = await api.csv(payload());
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `apostas_${modalidadeRef.current.chave}_${jogosRef.current.length}jogos.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      log("Planilha baixada.");
+    } catch (err) {
+      alert(err.message || "Não gerei a planilha.");
+    }
+  }, [log, payload]);
+
+  const acompanhar = useCallback(async (jobId) => {
+    try {
+      const job = await api.job(jobId);
+      if (job.logs?.length) substituirLog(job.logs.join("\n"));
+      if (!job.done) {
+        setTimeout(() => acompanhar(jobId), 1000);
+        return;
+      }
+      if (job.erro) alert(job.erro);
+      else alert(`Incluídos: ${job.ok}  ·  Falhas: ${job.falhas}\nConfira o carrinho no navegador antes de pagar.`);
+    } catch (err) {
+      alert(err.message || "Falha ao acompanhar o envio.");
+    }
+  }, [substituirLog]);
+
+  const enviar = useCallback(async () => {
+    if (!jogosRef.current.length) {
+      alert("O carrinho está vazio.");
+      return;
+    }
+    if (!confirm(`Enviar ${jogosRef.current.length} jogo(s) ao site da Caixa?\nO pagamento continua no site oficial.`)) {
+      return;
+    }
+    try {
+      const dados = await api.enviar(payload());
+      log("Enviando ao site… o navegador da Caixa vai abrir.");
+      void acompanhar(dados.job_id);
+    } catch (err) {
+      alert(err.message || "Não comecei o envio.");
+    }
+  }, [acompanhar, log, payload]);
+
+  const aplicarResultado = useCallback((dados, m) => {
+    setSorteio(dados.dezenas || []);
+    setSorteio2(dados.dezenas2 || []);
+    setTrevosSorteio(dados.trevos || []);
+    setRateio(dados.rateio || []);
+    setTimeNome(dados.time_nome || "");
+    if (m.extra === "colunas") {
+      const vals = ["", "", "", "", "", "", ""];
+      (dados.dezenas || []).forEach((n, i) => {
+        if (i < 7) vals[i] = n;
+      });
+      setColunasSorteio(vals);
+    }
+    if (dados.mes) setMesSorteio(Number(dados.mes));
+    if (dados.time) setTimeSorteio(String(dados.time));
+  }, []);
+
+  const buscarResultado = useCallback(async () => {
+    const bruto = String(numConcurso || "").trim();
+    const numero = bruto ? Number(bruto) : null;
+    setStatusResultado(numero
+      ? `Consultando o concurso ${numero}…`
+      : "Consultando o último concurso da modalidade…");
+    try {
+      const dados = await api.resultado({
+        modalidade: modalidadeRef.current.chave,
+        concurso: numero,
+      });
+      if (!dados.encontrado) {
+        setRateio([]);
+        setStatusResultado(dados.aviso || "Sem resultado. Marque o volante amarelo.");
+        return;
+      }
+      aplicarResultado(dados, modalidadeRef.current);
+      guardarResultadoCache(modalidadeRef.current.chave, dados);
+      if (dados.numero) setNumConcurso(String(dados.numero));
+      const nums = (dados.dezenas || []).map((n) => pad(n, modalidadeRef.current.largura_digitos)).join("  ");
+      setStatusResultado(
+        `Concurso ${dados.numero}${dados.data ? ` · ${dados.data}` : ""} · ${nums}` +
+        (dados.rateio?.length ? ` · ${dados.rateio.length} faixas no rateio` : ""),
+      );
+      log(`Resultado ${dados.numero}: ${nums}`);
+    } catch (err) {
+      setStatusResultado(err.message || "Não consultei o concurso.");
+    }
+  }, [aplicarResultado, log, numConcurso]);
+
+  const dezenasSorteioLista = useCallback((lista, colunas) => {
+    const m = modalidadeRef.current;
+    if (m.extra === "colunas") {
+      return colunas
+        .filter((el) => String(el).trim() !== "")
+        .map((el) => Number(el))
+        .filter((n) => !Number.isNaN(n));
+    }
+    return [...lista].sort((a, b) => a - b);
+  }, []);
+
+  const conferirJogos = useCallback(async () => {
+    if (!jogosRef.current.length) {
+      alert("O carrinho está vazio. Importe ou monte os jogos primeiro.");
+      return;
+    }
+    const m = modalidadeRef.current;
+    const corpo = {
+      ...payload(),
+      dezenas: dezenasSorteioLista(sorteio, colunasSorteio),
+      dezenas2: m.chave === "dupla-sena" ? dezenasSorteioLista(sorteio2, colunasSorteio) : [],
+      rateio,
+      trevos: [...trevosSorteio].sort((a, b) => a - b),
+      time_nome: timeNome,
+      premio_atual: String(histPremio || "").trim() || null,
+      concurso: Number(numConcurso) || Number(histUltimo) || null,
+      medias: estimativa?.medias || null,
+    };
+    if (m.extra === "mes") corpo.mes = Number(mesSorteio);
+    if (m.extra === "time" && timeSorteio) corpo.time = Number(timeSorteio);
+    try {
+      const dados = await api.conferir(corpo);
+      setConferencia(dados);
+      setConfAberta(null);
+      substituirLog([
+        `Conferência: ${dados.premiados}/${dados.quantidade} jogo(s) · ${dados.total_formatado}`,
+        ...(dados.resumo_faixas || []).filter((f) => f.quantidade).map(
+          (f) => `${f.descricao}: ${f.quantidade} × ${f.valor_unitario_formatado} = ${f.total_formatado}`,
+        ),
+      ].join("\n"));
+    } catch (err) {
+      alert(err.message || "Não conferi os jogos.");
+    }
+  }, [
+    colunasSorteio, dezenasSorteioLista, estimativa, histPremio, histUltimo,
+    mesSorteio, numConcurso, payload, rateio, sorteio, sorteio2, substituirLog,
+    timeNome, timeSorteio, trevosSorteio,
+  ]);
+
+  const jogoDoVolante = useCallback(() => {
+    const m = modalidadeRef.current;
+    if (!m || m.extra === "colunas" || m.extra === "loteca") return null;
+    if (selecionados.length < m.min_dezenas) return null;
+    const extras = extrasDe(m, mes, time, trevos);
+    const dezenas = [...selecionados].sort((a, b) => a - b);
+    return {
+      identificador: dezenas.map((n) => pad(n, m.largura_digitos)).join(""),
+      dezenas,
+      extras,
+    };
+  }, [mes, selecionados, time, trevos]);
+
+  const estimarPremio = useCallback(async () => {
+    let paraEstimar;
+    try {
+      const atual = jogoDoVolante();
+      paraEstimar = atual ? [atual] : jogosRef.current;
+    } catch (err) {
+      alert(err.message);
+      return;
+    }
+    if (!paraEstimar.length) {
+      alert("Marque as dezenas no volante (à esquerda) ou coloque jogos no carrinho.");
+      return;
+    }
+    const n = Number(histN) || 10;
+    const ultimoBruto = String(histUltimo || "").trim();
+    const cache = cacheDaModalidade(modalidadeRef.current.chave);
+    setStatusEstimativa(cache.length
+      ? `Buscando os últimos ${n} concursos (${cache.length} já no navegador)…`
+      : `Buscando os últimos ${n} concursos… isso pode levar alguns segundos.`);
+    try {
+      const dados = await api.estimar({
+        modalidade: modalidadeRef.current.chave,
+        quantidade: n,
+        ultimo: ultimoBruto ? Number(ultimoBruto) : null,
+        premio_atual: String(histPremio || "").trim() || null,
+        cotas: cotasAtuais(),
+        jogos: paraEstimar,
+        cache,
+      });
+      if (dados.ultimo_sorteado) setHistUltimo(String(dados.ultimo_sorteado));
+      else if (dados.ultimo) setHistUltimo(String(dados.ultimo));
+      for (const item of dados.resultados || []) {
+        guardarResultadoCache(modalidadeRef.current.chave, item);
+      }
+      setEstimativa(dados);
+      setConfAberta(null);
+    } catch (err) {
+      setStatusEstimativa(err.message || "Não estimei o prêmio.");
+      alert(err.message || "Não estimei o prêmio.");
+    }
+  }, [cotasAtuais, histN, histPremio, histUltimo, jogoDoVolante]);
+
+  const medias = useMemo(
+    () => mediasProjecao({ conferencia, estimativa, rateio, cotas: cotasAtuais() }),
+    [conferencia, estimativa, rateio, cotasAtuais],
+  );
+
+  const linhasTabela = useMemo(() => {
+    const mapa = new Map();
+    for (const est of estimativa?.estimativas || []) {
+      mapa.set(chaveJogo(est), est);
+    }
+    if (conferencia) {
+      return (conferencia.jogos || [])
+        .filter((j) => j.contemplado !== false && faixasContempladas(j.premios).length)
+        .map((j) => {
+          const est = mapa.get(chaveJogo(j));
+          const proj = projetarPremios(j.premios, medias);
+          const valorNum = proj?.total ?? (Number(j.total) || 0);
+          return {
+            chave: `conf-${j.indice}-${chaveJogo(j)}`,
+            indice: j.indice,
+            texto: j.texto,
+            acertos: j.acertos,
+            acertos2: j.acertos2,
+            faixas: faixasContempladas(j.premios).map((p) => p.descricao).join(", "),
+            valorNum,
+            valor: proj?.total_formatado || j.total_formatado,
+            detalhe: {
+              ...(est || {}),
+              conferencia: proj,
+              realizado: est?.realizado || { linhas: proj?.linhas || [] },
+              projetado_formatado: proj?.total_formatado || est?.projetado_formatado,
+            },
+          };
+        });
+    }
+    return (estimativa?.estimativas || [])
+      .filter((est) => est.contemplado_ultimo && est.realizado?.linhas?.length)
+      .map((est, i) => {
+        const proj = projetarPremios(est.realizado.linhas, medias);
+        return {
+          chave: `est-${i}-${chaveJogo(est)}`,
+          indice: i + 1,
+          texto: est.texto,
+          acertos: est.realizado.linhas.length,
+          faixas: est.realizado.linhas.map((l) => l.descricao).join(", "),
+          valorNum: proj?.total ?? (Number(est.projetado) || Number(est.realizado.projetado) || 0),
+          valor: proj?.total_formatado || est.projetado_formatado || est.realizado.projetado_formatado,
+          detalhe: {
+            ...est,
+            conferencia: proj,
+            projetado_formatado: proj?.total_formatado || est.projetado_formatado,
+          },
+        };
+      });
+  }, [conferencia, estimativa, medias]);
+
+  const somaProj = useMemo(
+    () => linhasTabela.reduce((s, i) => s + (Number(i.valorNum) || 0), 0),
+    [linhasTabela],
+  );
+
+  useEffect(() => {
+    if (!estimativa) return;
+    const n = cotasAtuais();
+    const atual = estimativa.concurso_atual;
+    const especial = estimativa.regras?.nome && estimativa.regras?.concurso_especial
+      ? ` (${estimativa.regras.nome})`
+      : "";
+    setStatusEstimativa(
+      `Média de ${estimativa.usados} concurso(s), do ${estimativa.concursos[estimativa.concursos.length - 1]} ao ${estimativa.ultimo_sorteado || estimativa.ultimo}` +
+      (atual ? ` · concurso atual ${atual}${especial}` : "") +
+      (estimativa.premio_atual_formatado ? ` · prêmio informado ${estimativa.premio_atual_formatado} fatiado` : "") +
+      (n > 1 ? ` · ${n} cotas` : "") +
+      (estimativa.faltando?.length ? ` · ${estimativa.faltando.length} sem resultado` : ""),
+    );
+    substituirLog([
+      `Estimativa do concurso ${estimativa.concurso_atual || estimativa.ultimo} em ${estimativa.usados} sorteio(s) até ${estimativa.ultimo_sorteado || estimativa.ultimo}: ${reais(somaProj)}${n > 1 ? " por cota" : ""}`,
+      ...medias.map((f) =>
+        `${f.descricao}: ${f.ganhadores_formatado} ganhadores · fatia ${f.fatia_pct_formatada} · prêmio médio ${f.premio_medio_formatado}`),
+    ].join("\n"));
+  }, [cotasAtuais, estimativa, medias, somaProj, substituirLog]);
+
+  const statusVolante = useMemo(() => {
+    if (!modalidade) return "";
+    const alvo = Number(dezVolante) || modalidade.min_dezenas;
+    const marcas = [...selecionados].sort((a, b) => a - b).map((n) => pad(n, modalidade.largura_digitos)).join("  ") || "nenhuma ainda";
+    return `Você marcou ${selecionados.length} de ${alvo} (pode de ${modalidade.min_dezenas} a ${modalidade.max_dezenas}):  ${marcas}`;
+  }, [dezVolante, modalidade, selecionados]);
+
+  const statusSorteio = useMemo(() => {
+    if (!modalidade) return "";
+    const alvo = limiteSorteio(modalidade);
+    const nums = [...sorteio].sort((a, b) => a - b).map((n) => pad(n, modalidade.largura_digitos));
+    return sorteio.length
+      ? `Resultado: ${nums.join("  ")}  (${sorteio.length}/${alvo})`
+      : `Marque as ${alvo} dezenas sorteadas, ou busque o concurso na Caixa.`;
+  }, [modalidade, sorteio]);
+
+  const jogosLista = useMemo(
+    () => jogos.map((jogo, i) => ({
+      texto: textoJogo(jogo, i + 1, modalidade || { largura_digitos: 2 }),
+      sel: selecionadoLista === i,
+    })),
+    [jogos, modalidade, selecionadoLista],
+  );
+
+  const fecharTutorial = useCallback(() => {
+    setTutorialAberto(false);
+    try {
+      localStorage.setItem("lottofill-viu-tutorial", "1");
+    } catch {
+      /* modo privado */
+    }
+  }, []);
+
+  return {
+    modalidades,
+    modalidade,
+    escolher,
+    selecionados,
+    toggleDezena,
+    trevos,
+    toggleTrevo,
+    mes,
+    setMes,
+    time,
+    setTime,
+    digitados,
+    setDigitados,
+    dezVolante,
+    setDezVolante,
+    dezLote,
+    setDezLote,
+    qtdLote,
+    setQtdLote,
+    completar,
+    setCompletar,
+    jogosLista,
+    selecionadoLista,
+    setSelecionadoLista,
+    nomeCarrinho,
+    setNomeCarrinho,
+    salvarFav,
+    setSalvarFav,
+    teimosinha,
+    setTeimosinha,
+    cotas,
+    setCotas,
+    totais,
+    logTexto,
+    passo,
+    numConcurso,
+    setNumConcurso,
+    statusResultado,
+    sorteio,
+    sorteio2,
+    toggleSorteio,
+    colunasSorteio,
+    setColunasSorteio,
+    trevosSorteio,
+    toggleTrevoSorteio,
+    mesSorteio,
+    setMesSorteio,
+    timeSorteio,
+    setTimeSorteio,
+    timeNome,
+    conferencia,
+    estimativa,
+    confAberta,
+    setConfAberta,
+    histN,
+    setHistN,
+    histUltimo,
+    setHistUltimo,
+    histPremio,
+    setHistPremio,
+    statusEstimativa,
+    tutorialAberto,
+    tutorialIndice,
+    setTutorialAberto,
+    setTutorialIndice,
+    fecharTutorial,
+    erroCarga,
+    statusVolante,
+    statusSorteio,
+    medias,
+    linhasTabela,
+    somaProj,
+    cotasAtuais: cotasAtuais(),
+    limparVolante,
+    marcarDigitados,
+    surpresinha,
+    colocarCarrinho,
+    removerSelecionado,
+    esvaziar,
+    gerarLote,
+    completarCarrinho,
+    importarCsv,
+    simular,
+    baixarPlanilha,
+    enviar,
+    buscarResultado,
+    conferirJogos,
+    estimarPremio,
+  };
+}
