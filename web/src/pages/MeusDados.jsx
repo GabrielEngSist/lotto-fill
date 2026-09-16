@@ -8,8 +8,24 @@ function formatarQuando(iso) {
   return d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
-export function MeusDados({ s, onUsar }) {
+export function MeusDados({ s, onUsar, onUsarFavorito }) {
   const [marcados, setMarcados] = useState(() => new Set());
+
+  const gruposFav = useMemo(() => {
+    const mapa = new Map();
+    for (const item of s.favoritosSalvos || []) {
+      const chave = item.modalidade || "outros";
+      if (!mapa.has(chave)) {
+        mapa.set(chave, {
+          chave,
+          nome: item.modalidade_nome || chave,
+          itens: [],
+        });
+      }
+      mapa.get(chave).itens.push(item);
+    }
+    return [...mapa.values()];
+  }, [s.favoritosSalvos]);
 
   const grupos = useMemo(() => {
     const mapa = new Map();
@@ -52,9 +68,44 @@ export function MeusDados({ s, onUsar }) {
       <section className="card">
         <h2>Meus dados</h2>
         <p className="ajuda">
-          Carrinhos gravados neste computador. Eles entram aqui quando você clica em Salvar carrinho ou envia com “Salvar como favorito” marcado. Inspecione os números, reenvie à Caixa, abra na Loterias ou marque vários para baixar CSVs.
+          Carrinhos nomeados e apostas favoritas gravadas neste computador. A estrela no carrinho guarda um jogo só; Salvar carrinho guarda o conjunto.
         </p>
         {s.erroCarrinhos && <p className="ajuda aviso-erro">{s.erroCarrinhos}</p>}
+        {s.erroFavoritos && <p className="ajuda aviso-erro">{s.erroFavoritos}</p>}
+
+        <h3 className="subtitulo-dados">Apostas favoritas</h3>
+        {!gruposFav.length && !s.erroFavoritos && (
+          <p className="ajuda">Nenhuma aposta favorita ainda. No carrinho, toque na estrela de um jogo.</p>
+        )}
+        {gruposFav.map((grupo) => (
+          <div key={`fav-${grupo.chave}`} className="grupo-carrinho">
+            <h3>{grupo.nome}</h3>
+            <ul className="lista-salvos">
+              {grupo.itens.map((item) => (
+                <li key={item.id}>
+                  <p className="salvo-nome">★ {textoJogo(item.jogo, 1, { largura_digitos: 2 }).replace(/^\d+\s+/, "")}</p>
+                  <p className="ajuda">
+                    {item.criado_em ? formatarQuando(item.criado_em) : "favorito local"}
+                  </p>
+                  <div className="linha">
+                    <button type="button" className="btn azul" onClick={() => onUsarFavorito(item)}>
+                      Adicionar ao carrinho
+                    </button>
+                    <button
+                      type="button"
+                      className="btn claro"
+                      onClick={() => s.excluirFavoritoSalvo(item.id)}
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+
+        <h3 className="subtitulo-dados">Carrinhos</h3>
         {!grupos.length && !s.erroCarrinhos && (
           <p className="ajuda">Nenhum carrinho salvo ainda. Monte os jogos na Loterias e toque em Salvar carrinho.</p>
         )}

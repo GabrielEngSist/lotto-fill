@@ -1,4 +1,5 @@
 import { Tip } from "./Tip.jsx";
+import { textoJogo } from "../lib/format.js";
 
 export function Carrinho({ s }) {
   const m = s.modalidade;
@@ -78,13 +79,30 @@ export function Carrinho({ s }) {
 
       <p className="rotulo">
         Jogos no carrinho
-        <Tip texto="Clique em um jogo da lista para selecioná-lo. Depois use Remover selecionado. Os jogos ficam só nesta tela até você clicar em Salvar carrinho ou Enviar com “Salvar como favorito” marcado." />
+        <Tip texto="Cada linha é uma aposta. A estrela grava só esse jogo nos favoritos, para você reaproveitar depois. O carrinho inteiro continua sendo salvo em Salvar carrinho." />
       </p>
-      <ul className="lista inspecao-jogos" data-tip="Clique em uma linha para destacá-la. A linha azul-clara é a selecionada.">
+      <ul className="lista inspecao-jogos" data-tip="Clique na linha para destacá-la. A estrela salva a aposta nos favoritos deste computador.">
         {s.jogosLista.length
           ? s.jogosLista.map((item, i) => (
-            <li key={`${item.texto}-${i}`} className={item.sel ? "sel" : ""} onClick={() => s.setSelecionadoLista(i)}>
-              {item.texto}
+            <li
+              key={`${item.chave}-${i}`}
+              className={`jogo-linha${item.sel ? " sel" : ""}`}
+              onClick={() => s.setSelecionadoLista(i)}
+            >
+              <span className="jogo-texto">{item.texto}</span>
+              <button
+                type="button"
+                className={item.favorito ? "btn-fav ligado" : "btn-fav"}
+                aria-pressed={item.favorito}
+                aria-label={item.favorito ? "Remover dos favoritos" : "Salvar como favorito"}
+                data-tip={item.favorito ? "Esta aposta já está nos favoritos. Clique para tirar." : "Salvar só este jogo como aposta favorita, sem gravar o carrinho inteiro."}
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  void s.alternarFavoritoJogo(i);
+                }}
+              >
+                {item.favorito ? "★" : "☆"}
+              </button>
             </li>
           ))
           : <li className="vazio">Nenhum jogo ainda. Marque o volante e toque em Colocar no carrinho.</li>}
@@ -97,6 +115,30 @@ export function Carrinho({ s }) {
           Esvaziar
         </button>
       </div>
+
+      {s.favoritosDaModalidade?.length ? (
+        <details className="mais" open>
+          <summary data-tip="Apostas que você marcou com a estrela. Clique para colocar de novo neste carrinho.">
+            Favoritos desta modalidade ({s.favoritosDaModalidade.length})
+          </summary>
+          <ul className="lista inspecao-jogos lista-favs">
+            {s.favoritosDaModalidade.map((item) => (
+              <li key={item.id} className="jogo-linha">
+                <span className="jogo-texto">
+                  {textoJogo(item.jogo, 1, m || { largura_digitos: 2 }).replace(/^\d+\s+/, "")}
+                </span>
+                <button
+                  type="button"
+                  className="btn azul miudo"
+                  onClick={() => s.adicionarFavoritoAoCarrinho(item)}
+                >
+                  Adicionar
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
 
       <details className="mais">
         <summary data-tip="Atalho para gerar vários jogos aleatórios de uma vez, sem clicar no volante.">Mais jogos (opcional)</summary>

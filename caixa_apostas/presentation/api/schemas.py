@@ -69,8 +69,17 @@ class EstimarIn(CarrinhoIn):
     cache: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class FavoritoIn(ModalidadeRef):
+    identificador: str = ""
+    dezenas: list[int] = Field(default_factory=list)
+    extras: dict[str, Any] = Field(default_factory=dict)
+    linha: int = 0
+    numeros_brutos: str = ""
+    nome: str = ""
+
+
 class AtualizarResultadosIn(ModalidadeRef):
-    quantidade: int = 200
+    quantidade: Optional[int] = 200
 
 
 class ErroOut(BaseModel):

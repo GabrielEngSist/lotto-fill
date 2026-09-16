@@ -7,6 +7,7 @@ from typing import Any, Callable, Protocol
 
 from caixa_apostas.domain.carrinho import CarrinhoSalvo
 from caixa_apostas.domain.conferencia import ResultadoOficial
+from caixa_apostas.domain.favorito import ApostaFavorita
 from caixa_apostas.domain.jogo import Jogo, ResultadoLeitura
 from caixa_apostas.domain.modalidade import Modalidade
 
@@ -92,6 +93,22 @@ class CarrinhosPort(Protocol):
         ...
 
     def excluir(self, carrinho_id: int) -> bool:
+        ...
+
+
+class FavoritosPort(Protocol):
+    def salvar_favorito(self, item: ApostaFavorita) -> ApostaFavorita:
+        ...
+
+    def listar_favoritos(self, modalidade: str | None = None) -> list[ApostaFavorita]:
+        ...
+
+    def obter_favorito_por_chave(
+        self, modalidade: str, chave: str
+    ) -> ApostaFavorita | None:
+        ...
+
+    def excluir_favorito(self, favorito_id: int) -> bool:
         ...
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Callable
@@ -12,13 +13,14 @@ from datetime import datetime, timezone
 from caixa_apostas.application.ports import (
     ArquivoJogosPort,
     CarrinhosPort,
+    FavoritosPort,
     JobFilaPort,
     PreenchimentoPort,
     ResultadoLoteriaPort,
     SessaoNavegadorPort,
 )
 from caixa_apostas.domain.carrinho import ORIGENS, CarrinhoSalvo
-from caixa_apostas.domain.favorito import nome_favorito_padrao
+from caixa_apostas.domain.favorito import ApostaFavorita, chave_aposta, nome_favorito_padrao
 from caixa_apostas.domain.jogo import Jogo
 from caixa_apostas.domain.modalidade import Modalidade
 
@@ -97,31 +99,71 @@ def excluir_carrinho_command(carrinhos: CarrinhosPort, carrinho_id: int) -> None
         raise KeyError("carrinho não encontrado")
 
 
+def salvar_favorito_command(
+    favoritos: FavoritosPort,
+    *,
+    modalidade: Modalidade,
+    jogo: Jogo,
+    nome: str = "",
+) -> ApostaFavorita:
+    if not jogo.dezenas and not jogo.identificador:
+        raise ValueError("informe as dezenas da aposta")
+    chave = chave_aposta(jogo)
+    existente = favoritos.obter_favorito_por_chave(modalidade.chave, chave)
+    if existente is not None:
+        return existente
+    return favoritos.salvar_favorito(ApostaFavorita(
+        modalidade=modalidade.chave,
+        jogo=jogo,
+        chave=chave,
+        nome=str(nome or "").strip(),
+    ))
+
+
+def excluir_favorito_command(favoritos: FavoritosPort, favorito_id: int) -> None:
+    if not favoritos.excluir_favorito(int(favorito_id)):
+        raise KeyError("aposta favorita não encontrada")
+
+
 def atualizar_resultados_command(
     resultados: ResultadoLoteriaPort,
     modalidade: Modalidade,
     quantidade: int = 200,
     timeout: float = 12.0,
 ) -> dict[str, Any]:
-    n = max(1, min(300, int(quantidade or 200)))
     atuais = resultados.listar_locais(modalidade)
     ja = {int(r.numero) for r in atuais if r.numero}
     ultimo = resultados.buscar(modalidade, None, timeout)
     if not ultimo.encontrado or not ultimo.numero:
         raise ValueError(
             "não achei o último concurso desta modalidade na Caixa")
-    buscados = 0
-    faltando: list[int] = []
+    topo = int(ultimo.numero)
+    ja.add(topo)
+    pedido = int(quantidade or 0)
+    if pedido > 0:
+        inicio = max(1, topo - pedido + 1)
+    else:
+        inicio = 1
     pendentes = [
         numero
-        for numero in range(int(ultimo.numero), int(ultimo.numero) - n, -1)
+        for numero in range(topo, inicio - 1, -1)
         if numero >= 1 and numero not in ja
     ]
-    if pendentes:
-        with ThreadPoolExecutor(max_workers=8) as pool:
+    buscados = 0
+    faltando: list[int] = []
+    total = len(pendentes)
+    paralelo = total <= 80
+    tamanho = 8 if paralelo else 1
+    trabalhadores = 2 if paralelo else 1
+    pausa = 0.8 if paralelo else 0.25
+    falhas_seguidas = 0
+    for i in range(0, total, tamanho):
+        lote = pendentes[i:i + tamanho]
+        falhas_lote = 0
+        with ThreadPoolExecutor(max_workers=trabalhadores) as pool:
             futuros = {
                 pool.submit(resultados.buscar, modalidade, numero, timeout): numero
-                for numero in pendentes
+                for numero in lote
             }
             for futuro in as_completed(futuros):
                 numero = futuros[futuro]
@@ -130,28 +172,56 @@ def atualizar_resultados_command(
                     item = futuro.result()
                 except Exception:
                     faltando.append(numero)
+                    falhas_lote += 1
                     continue
                 if item.encontrado and item.numero:
                     ja.add(int(item.numero))
                 else:
                     faltando.append(numero)
+                    falhas_lote += 1
+        if falhas_lote:
+            falhas_seguidas += falhas_lote
+        else:
+            falhas_seguidas = 0
+        if total >= 40 and (buscados % 20 == 0 or buscados == total):
+            print(
+                f"{modalidade.api_slug} {buscados}/{total} baixados, "
+                f"{len(ja)} no banco, {len(faltando)} falhas",
+                flush=True,
+            )
+        if i + tamanho >= total:
+            break
+        if falhas_seguidas >= 3:
+            time.sleep(min(30.0, 2.0 * falhas_seguidas))
+        elif total >= 40:
+            time.sleep(pausa)
     if faltando:
         ainda = []
         for numero in list(faltando):
-            item = resultados.buscar(modalidade, numero, timeout)
+            try:
+                item = resultados.buscar(modalidade, numero, timeout)
+            except Exception:
+                ainda.append(numero)
+                time.sleep(1.5)
+                continue
             if item.encontrado and item.numero:
                 ja.add(int(item.numero))
             else:
                 ainda.append(numero)
+                time.sleep(1.5)
+            if total >= 40:
+                time.sleep(0.5)
         faltando = ainda
     locais = resultados.listar_locais(modalidade)
     return {
         "ok": True,
-        "pedidos": n,
+        "pedidos": pedido or (topo - inicio + 1),
+        "pendentes": len(pendentes),
         "novos": buscados,
         "usados": len(locais),
         "faltando": faltando,
-        "ultimo": int(ultimo.numero),
+        "ultimo": topo,
+        "primeiro": min((int(r.numero) for r in locais if r.numero), default=topo),
     }
 
 

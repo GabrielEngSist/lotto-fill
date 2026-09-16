@@ -50,6 +50,70 @@ def test_jogos_mais_provaveis_usam_os_mais_frequentes():
     assert jogos[1].dezenas == list(range(2, 17))
 
 
+def test_atualizar_resultados_so_busca_faltantes():
+    class Fake:
+        def __init__(self):
+            self.locais = [
+                _resultado(8, list(range(1, 16))),
+                _resultado(10, list(range(1, 16))),
+            ]
+            self.pedidos = []
+
+        def buscar(self, modalidade, numero=None, timeout=12.0):
+            self.pedidos.append(numero)
+            n = 10 if numero is None else int(numero)
+            res = _resultado(n, list(range(1, 16)))
+            if n not in {int(r.numero) for r in self.locais}:
+                self.locais.append(res)
+            return res
+
+        def listar_locais(self, modalidade):
+            return list(self.locais)
+
+        def historico(self, *a, **k):
+            return {}
+
+    from caixa_apostas.application.commands import atualizar_resultados_command
+    fake = Fake()
+    saida = atualizar_resultados_command(fake, LOTOFACIL, quantidade=0)
+    assert saida["ultimo"] == 10
+    assert saida["ok"] is True
+    assert None in fake.pedidos
+    buscados = [n for n in fake.pedidos if n]
+    assert 10 not in buscados
+    assert 8 not in buscados
+    assert set(buscados) == {9, 7, 6, 5, 4, 3, 2, 1}
+    assert saida["usados"] == 10
+
+
+def test_atualizar_resultados_respeita_janela():
+    class Fake:
+        def __init__(self):
+            self.locais = []
+            self.pedidos = []
+
+        def buscar(self, modalidade, numero=None, timeout=12.0):
+            self.pedidos.append(numero)
+            n = 20 if numero is None else int(numero)
+            res = _resultado(n, list(range(1, 16)))
+            if n not in {int(r.numero) for r in self.locais}:
+                self.locais.append(res)
+            return res
+
+        def listar_locais(self, modalidade):
+            return list(self.locais)
+
+        def historico(self, *a, **k):
+            return {}
+
+    from caixa_apostas.application.commands import atualizar_resultados_command
+    fake = Fake()
+    saida = atualizar_resultados_command(fake, LOTOFACIL, quantidade=3)
+    assert saida["ultimo"] == 20
+    assert set(n for n in fake.pedidos if n) == {19, 18}
+    assert saida["usados"] == 3
+
+
 def test_estatisticas_http_filtra_carrinho_de_outra_modalidade():
     gravar("lotofacil", _resultado(10, list(range(1, 16))))
     adapter = CarrinhosSqliteAdapter()

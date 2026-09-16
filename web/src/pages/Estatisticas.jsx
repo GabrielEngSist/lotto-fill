@@ -98,8 +98,12 @@ export function Estatisticas({ s }) {
   const atualizar = useCallback(async () => {
     setAtualizando(true);
     setErro("");
+    const todos = chave === "lotofacil" || chave === "lotofacil-independencia";
     try {
-      await api.atualizarEstatisticas({ modalidade: chave, quantidade: 200 });
+      await api.atualizarEstatisticas({
+        modalidade: chave,
+        quantidade: todos ? 0 : 200,
+      });
       await carregar(chave);
     } catch (err) {
       setErro(err.message || "Não atualizei os concursos.");
@@ -134,7 +138,11 @@ export function Estatisticas({ s }) {
         </p>
         <div className="linha">
           <button type="button" className="btn azul" disabled={atualizando} onClick={atualizar}>
-            {atualizando ? "Buscando concursos…" : "Buscar últimos 200 concursos"}
+            {atualizando
+              ? "Baixando concursos…"
+              : (chave === "lotofacil" || chave === "lotofacil-independencia")
+                ? "Baixar concursos faltantes"
+                : "Buscar últimos 200 concursos"}
           </button>
         </div>
         {erro && <p className="ajuda aviso-erro">{erro}</p>}

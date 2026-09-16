@@ -23,3 +23,4 @@ preenchimento = PreenchimentoPlaywrightAdapter()
 info_concurso = InfoConcursoAdapter()
 jobs = JobFilaMemoria()
 carrinhos = CarrinhosSqliteAdapter()
+favoritos = carrinhos

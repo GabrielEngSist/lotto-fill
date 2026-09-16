@@ -84,6 +84,8 @@ export function useLottoFill() {
   const [erroCarga, setErroCarga] = useState("");
   const [carrinhosSalvos, setCarrinhosSalvos] = useState([]);
   const [erroCarrinhos, setErroCarrinhos] = useState("");
+  const [favoritosSalvos, setFavoritosSalvos] = useState([]);
+  const [erroFavoritos, setErroFavoritos] = useState("");
   const [carrinhoIdLocal, setCarrinhoIdLocal] = useState(null);
   const [concursoAtual, setConcursoAtual] = useState(null);
 
@@ -145,6 +147,16 @@ export function useLottoFill() {
       setErroCarrinhos("");
     } catch (err) {
       setErroCarrinhos(err.message || "Não li os carrinhos salvos.");
+    }
+  }, []);
+
+  const carregarFavoritos = useCallback(async () => {
+    try {
+      const lista = await api.favoritos();
+      setFavoritosSalvos(Array.isArray(lista) ? lista : []);
+      setErroFavoritos("");
+    } catch (err) {
+      setErroFavoritos(err.message || "Não li as apostas favoritas.");
     }
   }, []);
 
@@ -272,6 +284,7 @@ export function useLottoFill() {
         setModalidades(lista);
         const loto = lista.find((m) => m.chave === "lotofacil") || lista[0];
         if (loto) escolher(loto.chave, lista);
+        void carregarFavoritos();
         try {
           if (!localStorage.getItem("lottofill-viu-tutorial")) {
             setTutorialAberto(true);
@@ -875,12 +888,25 @@ export function useLottoFill() {
       : `Marque as ${alvo} dezenas sorteadas, ou busque o concurso na Caixa.`;
   }, [modalidade, sorteio]);
 
-  const jogosLista = useMemo(
-    () => jogos.map((jogo, i) => ({
+  const jogosLista = useMemo(() => {
+    const chaveMod = modalidade?.chave;
+    const chavesFav = new Set(
+      favoritosSalvos
+        .filter((f) => !chaveMod || f.modalidade === chaveMod)
+        .map((f) => f.chave),
+    );
+    return jogos.map((jogo, i) => ({
+      jogo,
+      chave: chaveJogo(jogo),
       texto: textoJogo(jogo, i + 1, modalidade || { largura_digitos: 2 }),
       sel: selecionadoLista === i,
-    })),
-    [jogos, modalidade, selecionadoLista],
+      favorito: chavesFav.has(chaveJogo(jogo)),
+    }));
+  }, [favoritosSalvos, jogos, modalidade, selecionadoLista]);
+
+  const favoritosDaModalidade = useMemo(
+    () => favoritosSalvos.filter((f) => f.modalidade === modalidade?.chave),
+    [favoritosSalvos, modalidade],
   );
 
   const fecharTutorial = useCallback(() => {
@@ -909,6 +935,73 @@ export function useLottoFill() {
 
   const marcarFavorito = useCallback((ligado) => {
     setSalvarFav(Boolean(ligado));
+  }, []);
+
+  const alternarFavoritoJogo = useCallback(async (indice) => {
+    const jogo = jogosRef.current[indice];
+    const m = modalidadeRef.current;
+    if (!jogo || !m) return;
+    const chave = chaveJogo(jogo);
+    const existente = favoritosSalvos.find(
+      (f) => f.modalidade === m.chave && f.chave === chave,
+    );
+    try {
+      if (existente) {
+        await api.excluirFavorito(existente.id);
+        setFavoritosSalvos((prev) => prev.filter((f) => f.id !== existente.id));
+        log("Aposta removida dos favoritos.");
+        return;
+      }
+      const salvo = await api.salvarFavorito({
+        modalidade: m.chave,
+        ...jogo,
+        nome: nomeCarrinho,
+      });
+      setFavoritosSalvos((prev) => [salvo, ...prev.filter((f) => f.id !== salvo.id)]);
+      log("Aposta salva nos favoritos. Veja em Meus dados.");
+    } catch (err) {
+      alert(err.message || "Não gravei o favorito.");
+    }
+  }, [favoritosSalvos, log, nomeCarrinho]);
+
+  const adicionarFavoritoAoCarrinho = useCallback((item) => {
+    const jogo = item?.jogo;
+    if (!jogo) return false;
+    const m = modalidades.find((x) => x.chave === item.modalidade);
+    if (m && modalidadeRef.current && modalidadeRef.current.chave !== m.chave) {
+      if (jogosRef.current.length) {
+        if (!confirm("Essa aposta é de outra modalidade. Esvaziar o carrinho atual e trocar?")) {
+          return false;
+        }
+        setJogos([]);
+        jogosRef.current = [];
+      }
+      setModalidade(m);
+      setDezVolante(m.min_dezenas);
+      setDezLote(m.min_dezenas);
+      void carregarConcursoAtual(m.chave);
+    }
+    if (jogosRef.current.some((j) => chaveJogo(j) === chaveJogo(jogo))) {
+      log("Essa aposta já está no carrinho.");
+      return false;
+    }
+    const novos = [...jogosRef.current, jogo];
+    setJogos(novos);
+    jogosRef.current = novos;
+    setSalvoLocal(false);
+    log(`Favorito adicionado ao carrinho. Total: ${novos.length}.`);
+    setPasso("Aposta favorita no carrinho. Monte outras ou envie.");
+    return true;
+  }, [carregarConcursoAtual, log, modalidades]);
+
+  const excluirFavoritoSalvo = useCallback(async (id) => {
+    if (!confirm("Excluir esta aposta dos favoritos?")) return;
+    try {
+      await api.excluirFavorito(id);
+      setFavoritosSalvos((prev) => prev.filter((f) => f.id !== id));
+    } catch (err) {
+      alert(err.message || "Não excluí o favorito.");
+    }
   }, []);
 
   const excluirCarrinhoSalvo = useCallback(async (id, nome) => {
@@ -1085,6 +1178,13 @@ export function useLottoFill() {
     carrinhosSalvos,
     erroCarrinhos,
     carregarCarrinhosSalvos,
+    favoritosSalvos,
+    favoritosDaModalidade,
+    erroFavoritos,
+    carregarFavoritos,
+    alternarFavoritoJogo,
+    adicionarFavoritoAoCarrinho,
+    excluirFavoritoSalvo,
     salvarCarrinhoLocal,
     excluirCarrinhoSalvo,
     usarCarrinhoSalvo,

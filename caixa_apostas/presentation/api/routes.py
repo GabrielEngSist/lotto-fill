@@ -13,6 +13,7 @@ from caixa_apostas.presentation.api.schemas import (
     CarrinhoIn,
     ConferirIn,
     EstimarIn,
+    FavoritoIn,
     ParseCsvIn,
     ResultadoIn,
     SurpresinhaIn,
@@ -26,13 +27,16 @@ from caixa_apostas.presentation.web.json_api import (
     api_estatisticas,
     api_estimar,
     api_excluir_carrinho,
+    api_excluir_favorito,
     api_job,
     api_listar_carrinhos,
+    api_listar_favoritos,
     api_modalidades,
     api_obter_carrinho,
     api_parse_csv,
     api_resultado,
     api_salvar_carrinho,
+    api_salvar_favorito,
     api_simular,
     api_surpresinha,
 )
@@ -165,6 +169,27 @@ def post_carrinhos(body: CarrinhoIn):
 def delete_carrinho(carrinho_id: int):
     try:
         return api_excluir_carrinho(carrinho_id)
+    except KeyError as exc:
+        return JSONResponse({"erro": str(exc)}, status_code=404)
+
+
+@router.get("/api/favoritos")
+def get_favoritos(modalidade: Optional[str] = None):
+    return api_listar_favoritos(modalidade)
+
+
+@router.post("/api/favoritos")
+def post_favoritos(body: FavoritoIn):
+    try:
+        return api_salvar_favorito(_payload(body))
+    except ValueError as exc:
+        return _erro(exc, 400)
+
+
+@router.delete("/api/favoritos/{favorito_id}")
+def delete_favorito(favorito_id: int):
+    try:
+        return api_excluir_favorito(favorito_id)
     except KeyError as exc:
         return JSONResponse({"erro": str(exc)}, status_code=404)
 

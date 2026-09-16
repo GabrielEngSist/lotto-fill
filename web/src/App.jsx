@@ -69,8 +69,11 @@ export default function App() {
   }, [esconder, posicionar, s.fecharTutorial, s.tutorialAberto]);
 
   useEffect(() => {
-    if (pagina === "dados") void s.carregarCarrinhosSalvos();
-  }, [pagina, s.carregarCarrinhosSalvos]);
+    if (pagina === "dados") {
+      void s.carregarCarrinhosSalvos();
+      void s.carregarFavoritos();
+    }
+  }, [pagina, s.carregarCarrinhosSalvos, s.carregarFavoritos]);
 
   const colapsar = useCallback(() => {
     setColapsada((atual) => {
@@ -86,6 +89,11 @@ export default function App() {
 
   const usarNaLoterias = useCallback((item) => {
     if (!s.usarCarrinhoSalvo(item)) return;
+    setPagina("loterias");
+  }, [s]);
+
+  const usarFavoritoNaLoterias = useCallback((item) => {
+    s.adicionarFavoritoAoCarrinho(item);
     setPagina("loterias");
   }, [s]);
 
@@ -116,7 +124,7 @@ export default function App() {
         <div className="faixa" />
 
         {pagina === "loterias" && <Loterias s={s} />}
-        {pagina === "dados" && <MeusDados s={s} onUsar={usarNaLoterias} />}
+        {pagina === "dados" && <MeusDados s={s} onUsar={usarNaLoterias} onUsarFavorito={usarFavoritoNaLoterias} />}
         {pagina === "estatisticas" && <Estatisticas s={s} />}
       </div>
 

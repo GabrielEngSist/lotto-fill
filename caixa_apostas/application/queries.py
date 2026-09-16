@@ -7,6 +7,7 @@ from typing import Any
 from caixa_apostas.application.ports import (
     ArquivoJogosPort,
     CarrinhosPort,
+    FavoritosPort,
     ResultadoLoteriaPort,
 )
 from caixa_apostas.domain.carrinho import CarrinhoSalvo
@@ -18,6 +19,7 @@ from caixa_apostas.domain.conferencia import (
     rateio_de_json,
     resultado_json,
 )
+from caixa_apostas.domain.favorito import ApostaFavorita
 from caixa_apostas.domain.geracao import Configuracao, chave_jogo, gerar_jogos
 from caixa_apostas.domain.jogo import Jogo, validar_jogos
 from caixa_apostas.domain.modalidade import (
@@ -108,6 +110,14 @@ def obter_carrinho_query(
     if item is None:
         raise KeyError("carrinho não encontrado")
     return item
+
+
+def listar_favoritos_query(
+    favoritos: FavoritosPort,
+    modalidade: str | None = None,
+) -> list[ApostaFavorita]:
+    chave = str(modalidade).strip() if modalidade else None
+    return favoritos.listar_favoritos(chave or None)
 
 
 def parsear_csv_query(

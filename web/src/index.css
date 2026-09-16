@@ -389,6 +389,32 @@ input[type="number"] {
 .lista li { padding: 12px 10px; cursor: pointer; border-bottom: 1px solid #eef2f6; }
 .lista li.sel { background: #e8f1fa; }
 .lista li.vazio { cursor: default; color: #667; }
+.lista li.jogo-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.jogo-texto { flex: 1; min-width: 0; }
+.btn-fav {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: #b7b7b7;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 6px;
+  min-height: 36px;
+}
+.btn-fav.ligado { color: #e6b800; }
+.btn.miudo { padding: 6px 10px; min-height: 36px; font-size: 13px; }
+.lista-favs { margin-top: 8px; }
+.subtitulo-dados {
+  margin: 22px 0 8px;
+  color: var(--azul-escuro);
+  font-size: 18px;
+}
 .mais { margin-top: 14px; }
 .mais summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
 .total {

@@ -34,6 +34,12 @@ export const api = {
   salvarCarrinho: (body) => fetch("/api/carrinhos", post(body)).then(lerJson),
   obterCarrinho: (id) => fetch(`/api/carrinhos/${id}`).then(lerJson),
   excluirCarrinho: (id) => fetch(`/api/carrinhos/${id}`, { method: "DELETE" }).then(lerJson),
+  favoritos: (modalidade) => {
+    const q = modalidade ? `?modalidade=${encodeURIComponent(modalidade)}` : "";
+    return fetch(`/api/favoritos${q}`).then(lerJson);
+  },
+  salvarFavorito: (body) => fetch("/api/favoritos", post(body)).then(lerJson),
+  excluirFavorito: (id) => fetch(`/api/favoritos/${id}`, { method: "DELETE" }).then(lerJson),
   concursoAtual: (modalidade) => {
     const q = modalidade ? `?modalidade=${encodeURIComponent(modalidade)}` : "";
     return fetch(`/api/concurso-atual${q}`).then(lerJson);

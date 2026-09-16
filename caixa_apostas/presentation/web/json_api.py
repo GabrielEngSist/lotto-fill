@@ -8,6 +8,7 @@ from caixa_apostas import composition
 from caixa_apostas.application import commands, queries
 from caixa_apostas.domain.carrinho import CarrinhoSalvo
 from caixa_apostas.domain.conferencia import dezenas_do_sorteio
+from caixa_apostas.domain.favorito import ApostaFavorita
 from caixa_apostas.domain.geracao import pode_gerar
 from caixa_apostas.domain.jogo import Jogo
 from caixa_apostas.domain.modalidade import Modalidade, obter_modalidade
@@ -314,6 +315,45 @@ def api_excluir_carrinho(carrinho_id: int) -> dict[str, Any]:
     return {"ok": True}
 
 
+def favorito_json(item: ApostaFavorita) -> dict[str, Any]:
+    try:
+        nome_mod = obter_modalidade(item.modalidade).nome
+    except Exception:
+        nome_mod = item.modalidade
+    return {
+        "id": item.id,
+        "nome": item.nome,
+        "modalidade": item.modalidade,
+        "modalidade_nome": nome_mod,
+        "chave": item.chave,
+        "criado_em": item.criado_em,
+        "jogo": jogo_json(item.jogo),
+    }
+
+
+def api_listar_favoritos(modalidade: str | None = None) -> list[dict[str, Any]]:
+    return [
+        favorito_json(item)
+        for item in queries.listar_favoritos_query(
+            composition.favoritos, modalidade)
+    ]
+
+
+def api_salvar_favorito(dados: dict[str, Any]) -> dict[str, Any]:
+    item = commands.salvar_favorito_command(
+        composition.favoritos,
+        modalidade=_modalidade(dados),
+        jogo=jogo_de_json(dados, int(dados.get("linha") or 0)),
+        nome=str(dados.get("nome") or "").strip(),
+    )
+    return {"ok": True, **favorito_json(item)}
+
+
+def api_excluir_favorito(favorito_id: int) -> dict[str, Any]:
+    commands.excluir_favorito_command(composition.favoritos, favorito_id)
+    return {"ok": True}
+
+
 def api_estatisticas(modalidade: str) -> dict[str, Any]:
     return queries.estatisticas_query(
         composition.resultados,
@@ -323,8 +363,13 @@ def api_estatisticas(modalidade: str) -> dict[str, Any]:
 
 
 def api_atualizar_resultados(dados: dict[str, Any]) -> dict[str, Any]:
+    bruto = dados.get("quantidade")
+    if bruto in (None, ""):
+        quantidade = 200
+    else:
+        quantidade = int(bruto)
     return commands.atualizar_resultados_command(
         composition.resultados,
         _modalidade(dados),
-        quantidade=int(dados.get("quantidade") or 200),
+        quantidade=quantidade,
     )
