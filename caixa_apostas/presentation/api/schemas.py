@@ -35,6 +35,14 @@ class SurpresinhaIn(ModalidadeRef):
     existentes: list[JogoIn] = Field(default_factory=list)
 
 
+class CompletarSurpresinhasIn(ModalidadeRef):
+    jogos: list[JogoIn] = Field(default_factory=list)
+    teto: float = 0
+    modo: str = "valor"
+    quantidade: Optional[int] = None
+    teimosinha: int = 0
+
+
 class CarrinhoIn(ModalidadeRef):
     jogos: list[JogoIn] = Field(default_factory=list)
     teimosinha: int = 0

@@ -21,6 +21,7 @@ export const api = {
   modalidades: () => fetch("/api/modalidades").then(lerJson),
   parseCsv: (body) => fetch("/api/parse-csv", post(body)).then(lerJson),
   surpresinha: (body) => fetch("/api/surpresinha", post(body)).then(lerJson),
+  completarSurpresinhas: (body) => fetch("/api/completar-surpresinhas", post(body)).then(lerJson),
   simular: (body) => fetch("/api/simular", post(body)).then(lerJson),
   resultado: (body) => fetch("/api/resultado", post(body)).then(lerJson),
   conferir: (body) => fetch("/api/conferir", post(body)).then(lerJson),

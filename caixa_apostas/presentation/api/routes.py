@@ -11,6 +11,7 @@ from caixa_apostas.domain.geracao import GeradorError
 from caixa_apostas.presentation.api.schemas import (
     AtualizarResultadosIn,
     CarrinhoIn,
+    CompletarSurpresinhasIn,
     ConferirIn,
     EstimarIn,
     FavoritoIn,
@@ -21,6 +22,7 @@ from caixa_apostas.presentation.api.schemas import (
 from caixa_apostas.presentation.web.json_api import (
     api_atualizar_resultados,
     api_conferir,
+    api_completar_surpresinhas,
     api_concurso_atual,
     api_csv,
     api_enviar,
@@ -69,6 +71,14 @@ def post_parse_csv(body: ParseCsvIn):
 def post_surpresinha(body: SurpresinhaIn):
     try:
         return api_surpresinha(_payload(body))
+    except (ValueError, GeradorError) as exc:
+        return _erro(exc, 400)
+
+
+@router.post("/api/completar-surpresinhas")
+def post_completar_surpresinhas(body: CompletarSurpresinhasIn):
+    try:
+        return api_completar_surpresinhas(_payload(body))
     except (ValueError, GeradorError) as exc:
         return _erro(exc, 400)
 

@@ -28,6 +28,35 @@ def test_surpresinha_http():
     assert len(jogos[0]["dezenas"]) == 15
 
 
+def test_completar_surpresinhas_http():
+    cliente = TestClient(app)
+    res = cliente.post("/api/completar-surpresinhas", json={
+        "modalidade": "lotofacil",
+        "jogos": [],
+        "teto": 10,
+        "modo": "valor",
+        "teimosinha": 0,
+    })
+    assert res.status_code == 200
+    dados = res.json()
+    assert dados["quantidade"] == 2
+    assert dados["total"] == "R$ 7,00"
+    assert all(len(j["dezenas"]) == 15 for j in dados["jogos"])
+
+    qtd = cliente.post("/api/completar-surpresinhas", json={
+        "modalidade": "lotofacil",
+        "jogos": dados["jogos"],
+        "teto": 10,
+        "modo": "quantidade",
+        "quantidade": 8,
+        "teimosinha": 0,
+    })
+    assert qtd.status_code == 200
+    extra = qtd.json()
+    assert extra["quantidade"] == 0
+    assert extra["limitado_pelo_teto"] is True
+
+
 def test_simular_vazio_http():
     cliente = TestClient(app)
     res = cliente.post("/api/simular", json={"modalidade": "lotofacil", "jogos": []})

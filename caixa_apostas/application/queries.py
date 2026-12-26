@@ -20,7 +20,12 @@ from caixa_apostas.domain.conferencia import (
     resultado_json,
 )
 from caixa_apostas.domain.favorito import ApostaFavorita
-from caixa_apostas.domain.geracao import Configuracao, chave_jogo, gerar_jogos
+from caixa_apostas.domain.geracao import (
+    Configuracao,
+    chave_jogo,
+    completar_com_surpresinhas,
+    gerar_jogos,
+)
 from caixa_apostas.domain.jogo import Jogo, validar_jogos
 from caixa_apostas.domain.modalidade import (
     Modalidade,
@@ -302,6 +307,31 @@ def gerar_surpresinha_query(
     usados = {chave_jogo(j, modalidade) for j in existentes}
     return gerar_jogos(
         modalidade, [Configuracao(dezenas, quantidade)], vistos=usados)
+
+
+def completar_surpresinhas_query(
+    modalidade: Modalidade,
+    existentes: list[Jogo],
+    *,
+    teto: float,
+    modo: str,
+    quantidade: int | None = None,
+    teimosinha: int = 0,
+) -> dict[str, Any]:
+    saida = completar_com_surpresinhas(
+        existentes,
+        modalidade,
+        teto=teto,
+        modo=modo,
+        quantidade=quantidade,
+        teimosinha=teimosinha,
+    )
+    total = float(saida["total"])
+    return {
+        **saida,
+        "total_formatado": formatar_reais(total),
+        "teto_formatado": formatar_reais(float(saida["teto"])),
+    }
 
 
 def _medias_para_regras(

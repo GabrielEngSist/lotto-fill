@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { textoJogo } from "../lib/format.js";
+import { EstrelaFavorito } from "../components/EstrelaFavorito.jsx";
+import { BarraFavoritos, FavoritoLinha } from "../components/FavoritoLinha.jsx";
+import { chaveJogo, jogoEhFavorito, textoJogo } from "../lib/format.js";
 
 function formatarQuando(iso) {
   if (!iso) return "";
@@ -8,8 +10,9 @@ function formatarQuando(iso) {
   return d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
-export function MeusDados({ s, onUsar, onUsarFavorito }) {
+export function MeusDados({ s, onUsar, onUsarFavorito, onUsarFavoritos }) {
   const [marcados, setMarcados] = useState(() => new Set());
+  const [favMarcados, setFavMarcados] = useState(() => new Set());
 
   const gruposFav = useMemo(() => {
     const mapa = new Map();
@@ -63,12 +66,32 @@ export function MeusDados({ s, onUsar, onUsarFavorito }) {
     setMarcados(ligado ? new Set(ids) : new Set());
   };
 
+  const marcarTodosFav = (idsFav, ligado) => {
+    setFavMarcados((prev) => {
+      const proximo = new Set(prev);
+      for (const id of idsFav) {
+        if (ligado) proximo.add(id);
+        else proximo.delete(id);
+      }
+      return proximo;
+    });
+  };
+
+  const alternarFav = (id) => {
+    setFavMarcados((prev) => {
+      const proximo = new Set(prev);
+      if (proximo.has(id)) proximo.delete(id);
+      else proximo.add(id);
+      return proximo;
+    });
+  };
+
   return (
     <main className="pagina-dados">
       <section className="card">
         <h2>Meus dados</h2>
         <p className="ajuda">
-          Carrinhos nomeados e apostas favoritas gravadas neste computador. A estrela no carrinho guarda um jogo só; Salvar carrinho guarda o conjunto.
+          Carrinhos nomeados e apostas favoritas gravadas neste computador. Marque várias favoritas para adicionar ou excluir de uma vez; o ícone no fim da linha faz a mesma ação em um jogo só.
         </p>
         {s.erroCarrinhos && <p className="ajuda aviso-erro">{s.erroCarrinhos}</p>}
         {s.erroFavoritos && <p className="ajuda aviso-erro">{s.erroFavoritos}</p>}
@@ -77,33 +100,39 @@ export function MeusDados({ s, onUsar, onUsarFavorito }) {
         {!gruposFav.length && !s.erroFavoritos && (
           <p className="ajuda">Nenhuma aposta favorita ainda. No carrinho, toque na estrela de um jogo.</p>
         )}
-        {gruposFav.map((grupo) => (
-          <div key={`fav-${grupo.chave}`} className="grupo-carrinho">
-            <h3>{grupo.nome}</h3>
-            <ul className="lista-salvos">
-              {grupo.itens.map((item) => (
-                <li key={item.id}>
-                  <p className="salvo-nome">★ {textoJogo(item.jogo, 1, { largura_digitos: 2 }).replace(/^\d+\s+/, "")}</p>
-                  <p className="ajuda">
-                    {item.criado_em ? formatarQuando(item.criado_em) : "favorito local"}
-                  </p>
-                  <div className="linha">
-                    <button type="button" className="btn azul" onClick={() => onUsarFavorito(item)}>
-                      Adicionar ao carrinho
-                    </button>
-                    <button
-                      type="button"
-                      className="btn claro"
-                      onClick={() => s.excluirFavoritoSalvo(item.id)}
-                    >
-                      Excluir
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        {gruposFav.map((grupo) => {
+          const idsFav = grupo.itens.map((item) => item.id).filter((id) => id != null);
+          const escolhidos = grupo.itens.filter((item) => favMarcados.has(item.id));
+          return (
+            <div key={`fav-${grupo.chave}`} className="grupo-carrinho">
+              <h3>{grupo.nome}</h3>
+              <BarraFavoritos
+                ids={idsFav}
+                marcados={favMarcados}
+                onMarcarTodos={(ligado) => marcarTodosFav(idsFav, ligado)}
+                onAdicionar={() => onUsarFavoritos(escolhidos)}
+                onExcluir={() => {
+                  void s.excluirFavoritosSalvos(escolhidos.map((item) => item.id)).then((n) => {
+                    if (n) marcarTodosFav(escolhidos.map((item) => item.id), false);
+                  });
+                }}
+              />
+              <ul className="lista-salvos lista-favs-salvos">
+                {grupo.itens.map((item) => (
+                  <FavoritoLinha
+                    key={item.id}
+                    item={item}
+                    modalidade={{ largura_digitos: 2 }}
+                    marcado={favMarcados.has(item.id)}
+                    onMarcar={alternarFav}
+                    onAdicionar={onUsarFavorito}
+                    onExcluir={(id) => void s.excluirFavoritoSalvo(id)}
+                  />
+                ))}
+              </ul>
+            </div>
+          );
+        })}
 
         <h3 className="subtitulo-dados">Carrinhos</h3>
         {!grupos.length && !s.erroCarrinhos && (
@@ -152,14 +181,22 @@ export function MeusDados({ s, onUsar, onUsarFavorito }) {
                     {item.origem === "import" ? " · importado" : ""}
                     {item.criado_em ? ` · ${formatarQuando(item.criado_em)}` : ""}
                   </p>
-                  <details className="inspecao" open>
-                    <summary>{item.jogos?.length || 0} jogo(s) — inspecionar</summary>
-                    <ul className="inspecao-jogos">
-                      {(item.jogos || []).map((jogo, i) => (
-                        <li key={`${item.id}-${i}`}>{textoJogo(jogo, i + 1, { largura_digitos: 2 })}</li>
-                      ))}
-                    </ul>
-                  </details>
+                  <p className="rotulo">Jogos ({item.jogos?.length || 0})</p>
+                  <ul className="inspecao-jogos">
+                    {(item.jogos || []).length
+                      ? (item.jogos || []).map((jogo, i) => (
+                        <li key={`${item.id}-${chaveJogo(jogo)}-${i}`} className="jogo-linha">
+                          <span className="jogo-texto">
+                            {textoJogo(jogo, i + 1, { largura_digitos: 2 })}
+                          </span>
+                          <EstrelaFavorito
+                            ligado={jogoEhFavorito(s.favoritosSalvos, item.modalidade, jogo)}
+                            onClick={() => void s.alternarFavoritoDeJogo(jogo, item.modalidade, item.nome)}
+                          />
+                        </li>
+                      ))
+                      : <li className="vazio">Este carrinho não tem jogos.</li>}
+                  </ul>
                   <div className="linha">
                     <button type="button" className="btn verde" onClick={() => s.reenviarCarrinhoSalvo(item)}>
                       Reenviar à Caixa

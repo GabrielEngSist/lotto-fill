@@ -5,6 +5,7 @@ from caixa_apostas.infrastructure.cookies_navegador import (
     SessaoNavegador,
     buscar_cookies_navegador,
     dominio_loterias,
+    listar_sessoes,
     _ler_firefox_sqlite,
 )
 
@@ -77,19 +78,22 @@ def test_escolhe_sessao_mais_recente_com_jsessionid():
     velha = SessaoNavegador(
         navegador="firefox",
         perfil="old",
-        cookies=[{"name": "JSESSIONID", "value": "a", "domain": ".loteriasonline.caixa.gov.br"}],
+        cookies=[{"name": "JSESSIONID", "value": "a",
+                  "domain": ".loteriasonline.caixa.gov.br"}],
         ultimo_acesso=10,
     )
     nova = SessaoNavegador(
         navegador="chrome",
         perfil="Default",
-        cookies=[{"name": "JSESSIONID", "value": "b", "domain": ".loteriasonline.caixa.gov.br"}],
+        cookies=[{"name": "JSESSIONID", "value": "b",
+                  "domain": ".loteriasonline.caixa.gov.br"}],
         ultimo_acesso=99,
     )
     sem_login = SessaoNavegador(
         navegador="chrome",
         perfil="Profile 1",
-        cookies=[{"name": "visitante", "value": "1", "domain": ".loteriasonline.caixa.gov.br"}],
+        cookies=[{"name": "visitante", "value": "1",
+                  "domain": ".loteriasonline.caixa.gov.br"}],
         ultimo_acesso=1000,
     )
 
@@ -126,3 +130,32 @@ def test_resumo_nao_mostra_valor():
     texto = sessao.resumo()
     assert "JSESSIONID" in texto
     assert "super-secreto" not in texto
+
+
+def test_chrome_sem_permissao_nao_quebra(monkeypatch, tmp_path):
+    perfil = tmp_path / "Default"
+    perfil.mkdir()
+    cookies = perfil / "Cookies"
+    cookies.write_bytes(b"sqlite")
+
+    monkeypatch.setattr(
+        "caixa_apostas.infrastructure.cookies_navegador._pastas_usuario_dados",
+        lambda navegador: [tmp_path] if navegador == "chrome" else [],
+    )
+
+    def _negar(origem):
+        raise PermissionError(1, "Operation not permitted", str(origem))
+
+    monkeypatch.setattr(
+        "caixa_apostas.infrastructure.cookies_navegador._copiar_sqlite",
+        _negar,
+    )
+
+    sessoes = listar_sessoes("chrome")
+    assert len(sessoes) == 1
+    assert sessoes[0].cookies == []
+    assert "bloqueou" in sessoes[0].aviso
+    assert "Chrome" in sessoes[0].aviso
+    escolhida = buscar_cookies_navegador("chrome")
+    assert escolhida is not None
+    assert escolhida.cookies == []

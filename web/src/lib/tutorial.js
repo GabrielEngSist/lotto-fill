@@ -55,8 +55,9 @@ export const TUTORIAL_PASSOS = [
       <p><b>Simular chances</b> mostra no rodapé o preço e a probabilidade de algum prêmio. Não envia nada à Caixa.</p>
       <p><b>Gerar planilha</b> baixa um CSV para guardar ou reimportar depois.</p>
       <div class="tutorial-exemplo">
-        <strong>Opcional: Mais jogos</strong>
-        “Gerar e colocar” com 5 jogos de 15 dezenas cria 5 Surpresinhas de uma vez. “Completar até 10” enche o carrinho até essa quantidade.
+        <strong>Completar com surpresinhas</strong>
+        No carrinho, informe o teto em reais. Use “Completar até o valor” ou informe a quantidade e use “Completar até a quantidade”. Nascem só jogos simples, sem repetir o que já está no carrinho, e o total não passa do teto.<br>
+        “Gerar e colocar” em Mais jogos ainda cria vários volantes de uma vez, com a quantidade de dezenas que você escolher.
       </div>`,
   },
   {
@@ -64,9 +65,10 @@ export const TUTORIAL_PASSOS = [
     html: `
       <p><b>Enviar ao site da Caixa</b> abre o Loterias Online e marca os jogos no carrinho oficial.</p>
       <ul>
-        <li>Faça login no site da Caixa no seu Chrome, Edge ou Firefox antes.</li>
+        <li>Faça login no site da Caixa no Chrome antes de enviar. O programa reaproveita essa sessão já autenticada.</li>
+        <li>Se o macOS bloquear a leitura dos cookies, no Chrome ligue View &gt; Developer &gt; Allow JavaScript from Apple Events e envie outra vez.</li>
         <li>O pagamento (Pix, cartão) é só no site oficial. Este programa não cobra.</li>
-        <li>Confira o carrinho no navegador que abrir antes de pagar.</li>
+        <li>Confira o carrinho no Chrome antes de pagar.</li>
       </ul>
       <div class="tutorial-exemplo">
         <strong>Se algo falhar</strong>

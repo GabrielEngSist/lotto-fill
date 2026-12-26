@@ -1,8 +1,32 @@
+import { useMemo, useState } from "react";
 import { Tip } from "./Tip.jsx";
-import { textoJogo } from "../lib/format.js";
+import { EstrelaFavorito } from "./EstrelaFavorito.jsx";
+import { BarraFavoritos, FavoritoLinha } from "./FavoritoLinha.jsx";
 
 export function Carrinho({ s }) {
   const m = s.modalidade;
+  const [favMarcados, setFavMarcados] = useState(() => new Set());
+  const idsFav = useMemo(
+    () => (s.favoritosDaModalidade || []).map((item) => item.id).filter((id) => id != null),
+    [s.favoritosDaModalidade],
+  );
+  const escolhidosFav = useMemo(
+    () => (s.favoritosDaModalidade || []).filter((item) => favMarcados.has(item.id)),
+    [favMarcados, s.favoritosDaModalidade],
+  );
+
+  const alternarFav = (id) => {
+    setFavMarcados((prev) => {
+      const proximo = new Set(prev);
+      if (proximo.has(id)) proximo.delete(id);
+      else proximo.add(id);
+      return proximo;
+    });
+  };
+
+  const marcarTodosFav = (ligado) => {
+    setFavMarcados(ligado ? new Set(idsFav) : new Set());
+  };
   return (
     <aside className="card carrinho">
       <div className="faixa-carrinho">
@@ -24,6 +48,66 @@ export function Carrinho({ s }) {
           ? ` Enviado ao concurso ${s.concursoAtual.concurso_enviado}.`
           : ""}
       </p>
+
+      {m?.pode_gerar ? (
+        <section className="completar-surpresinhas">
+          <p className="rotulo">
+            Completar com surpresinhas
+            <Tip texto="Gera jogos simples, com o mínimo de dezenas da modalidade. Não repete um jogo que já está no carrinho. O total, com Teimosinha, não passa do teto informado." />
+          </p>
+          <p className="ajuda">
+            Jogos simples ({m.min_dezenas} dezenas). O valor nunca passa do teto.
+          </p>
+          <label className="rotulo" htmlFor="teto-surpresinha">
+            Teto (R$)
+            <Tip texto="Valor máximo do carrinho, já com Teimosinha. Ex.: teto R$ 18,00 na Mega da Virada simples cabe 3 jogos de R$ 6,00." />
+          </label>
+          <input
+            id="teto-surpresinha"
+            type="number"
+            min={0.01}
+            step={0.01}
+            value={s.tetoSurpresinha}
+            data-tip="O carrinho pode chegar neste valor, sem ultrapassar."
+            onChange={(ev) => s.setTetoSurpresinha(ev.target.value === "" ? "" : Number(ev.target.value))}
+          />
+          <div className="opcao-completar">
+            <p className="rotulo">Até o valor informado</p>
+            <p className="ajuda">Inclui surpresinhas enquanto o próximo jogo ainda couber no teto.</p>
+            <button
+              type="button"
+              className="btn azul"
+              data-tip="Gera surpresinhas simples até o carrinho chegar perto do teto, sem ultrapassar."
+              onClick={() => void s.completarCarrinho("valor")}
+            >
+              Completar até o valor
+            </button>
+          </div>
+          <div className="opcao-completar">
+            <label className="rotulo" htmlFor="qtd-completar">
+              Quantidade de jogos
+              <Tip texto="Se o carrinho tem 3 jogos e você pede 10, nascem até 7 surpresinhas. Se o teto acabar antes, o programa para." />
+            </label>
+            <input
+              id="qtd-completar"
+              type="number"
+              min={1}
+              max={500}
+              value={s.qtdCompletar}
+              data-tip="Quantos jogos o carrinho deve ter no total."
+              onChange={(ev) => s.setQtdCompletar(Number(ev.target.value))}
+            />
+            <button
+              type="button"
+              className="btn azul"
+              data-tip="Gera surpresinhas simples até essa quantidade, sem passar do teto."
+              onClick={() => void s.completarCarrinho("quantidade")}
+            >
+              Completar até a quantidade
+            </button>
+          </div>
+        </section>
+      ) : null}
 
       <label className="rotulo" htmlFor="nome-carrinho">
         Nome do carrinho
@@ -79,7 +163,7 @@ export function Carrinho({ s }) {
 
       <p className="rotulo">
         Jogos no carrinho
-        <Tip texto="Cada linha é uma aposta. A estrela grava só esse jogo nos favoritos, para você reaproveitar depois. O carrinho inteiro continua sendo salvo em Salvar carrinho." />
+        <Tip texto="Cada linha é uma aposta. A estrela grava esse jogo nos favoritos. Se o mesmo jogo estiver em outro carrinho, a estrela acende lá também." />
       </p>
       <ul className="lista inspecao-jogos" data-tip="Clique na linha para destacá-la. A estrela salva a aposta nos favoritos deste computador.">
         {s.jogosLista.length
@@ -90,24 +174,12 @@ export function Carrinho({ s }) {
               onClick={() => s.setSelecionadoLista(i)}
             >
               <span className="jogo-texto">{item.texto}</span>
-              <button
-                type="button"
-                className={item.favorito ? "btn-fav ligado" : "btn-fav"}
-                aria-pressed={item.favorito}
-                aria-label={item.favorito ? "Remover dos favoritos" : "Salvar como favorito"}
-                data-tip={item.favorito ? "Esta aposta já está nos favoritos. Clique para tirar." : "Salvar só este jogo como aposta favorita, sem gravar o carrinho inteiro."}
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  void s.alternarFavoritoJogo(i);
-                }}
-              >
-                {item.favorito ? "★" : "☆"}
-              </button>
+              <EstrelaFavorito ligado={item.favorito} onClick={() => void s.alternarFavoritoJogo(i)} />
             </li>
           ))
           : <li className="vazio">Nenhum jogo ainda. Marque o volante e toque em Colocar no carrinho.</li>}
       </ul>
-      <div className="linha">
+      <div className="acoes-carrinho">
         <button type="button" className="btn claro" data-tip="Apaga só o jogo destacado na lista. Se nada estiver selecionado, o programa avisa." onClick={s.removerSelecionado}>
           Remover selecionado
         </button>
@@ -118,23 +190,31 @@ export function Carrinho({ s }) {
 
       {s.favoritosDaModalidade?.length ? (
         <details className="mais" open>
-          <summary data-tip="Apostas que você marcou com a estrela. Clique para colocar de novo neste carrinho.">
+          <summary data-tip="Apostas que você marcou com a estrela. Marque várias e use os botões, ou o ícone no fim da linha.">
             Favoritos desta modalidade ({s.favoritosDaModalidade.length})
           </summary>
+          <BarraFavoritos
+            ids={idsFav}
+            marcados={favMarcados}
+            onMarcarTodos={marcarTodosFav}
+            onAdicionar={() => s.adicionarFavoritosAoCarrinho(escolhidosFav)}
+            onExcluir={() => {
+              void s.excluirFavoritosSalvos(escolhidosFav.map((item) => item.id)).then((n) => {
+                if (n) setFavMarcados(new Set());
+              });
+            }}
+          />
           <ul className="lista inspecao-jogos lista-favs">
             {s.favoritosDaModalidade.map((item) => (
-              <li key={item.id} className="jogo-linha">
-                <span className="jogo-texto">
-                  {textoJogo(item.jogo, 1, m || { largura_digitos: 2 }).replace(/^\d+\s+/, "")}
-                </span>
-                <button
-                  type="button"
-                  className="btn azul miudo"
-                  onClick={() => s.adicionarFavoritoAoCarrinho(item)}
-                >
-                  Adicionar
-                </button>
-              </li>
+              <FavoritoLinha
+                key={item.id}
+                item={item}
+                modalidade={m}
+                marcado={favMarcados.has(item.id)}
+                onMarcar={alternarFav}
+                onAdicionar={(fav) => s.adicionarFavoritoAoCarrinho(fav)}
+                onExcluir={(id) => void s.excluirFavoritoSalvo(id)}
+              />
             ))}
           </ul>
         </details>
@@ -168,22 +248,6 @@ export function Carrinho({ s }) {
           </label>
           <button type="button" className="btn azul" data-tip="Cria esses jogos ao acaso e já coloca no carrinho." onClick={s.gerarLote}>
             Gerar e colocar
-          </button>
-        </div>
-        <div className="linha">
-          <label>
-            Completar até
-            <input
-              type="number"
-              min={1}
-              max={500}
-              value={s.completar}
-              data-tip="Se o carrinho tem 3 jogos e você pede 10, nascem 7 jogos simples (quantidade mínima da modalidade)."
-              onChange={(ev) => s.setCompletar(Number(ev.target.value))}
-            />
-          </label>
-          <button type="button" className="btn azul" data-tip="Gera jogos simples até o carrinho chegar nesse número." onClick={s.completarCarrinho}>
-            Completar
           </button>
         </div>
       </details>

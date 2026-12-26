@@ -73,6 +73,9 @@ export default function App() {
       void s.carregarCarrinhosSalvos();
       void s.carregarFavoritos();
     }
+    if (pagina === "estatisticas") {
+      void s.carregarFavoritos();
+    }
   }, [pagina, s.carregarCarrinhosSalvos, s.carregarFavoritos]);
 
   const colapsar = useCallback(() => {
@@ -94,6 +97,11 @@ export default function App() {
 
   const usarFavoritoNaLoterias = useCallback((item) => {
     s.adicionarFavoritoAoCarrinho(item);
+    setPagina("loterias");
+  }, [s]);
+
+  const usarFavoritosNaLoterias = useCallback((itens) => {
+    s.adicionarFavoritosAoCarrinho(itens);
     setPagina("loterias");
   }, [s]);
 
@@ -124,7 +132,14 @@ export default function App() {
         <div className="faixa" />
 
         {pagina === "loterias" && <Loterias s={s} />}
-        {pagina === "dados" && <MeusDados s={s} onUsar={usarNaLoterias} onUsarFavorito={usarFavoritoNaLoterias} />}
+        {pagina === "dados" && (
+          <MeusDados
+            s={s}
+            onUsar={usarNaLoterias}
+            onUsarFavorito={usarFavoritoNaLoterias}
+            onUsarFavoritos={usarFavoritosNaLoterias}
+          />
+        )}
         {pagina === "estatisticas" && <Estatisticas s={s} />}
       </div>
 

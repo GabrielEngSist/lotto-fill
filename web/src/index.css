@@ -92,8 +92,49 @@ html, body, #root {
 }
 .salvo-nome { margin: 0; font-weight: 800; }
 .salvo-jogos { display: flex; flex-direction: column; gap: 2px; }
-.barra-salvos { margin: 12px 0 4px; align-items: center; }
+.barra-salvos { margin: 12px 0 4px; align-items: center; gap: 12px; }
 .lista-salvos li.marcado { background: #e8f1fa; border-color: #9bb8d4; }
+.lista-favs-salvos li.linha-fav,
+.lista-favs li.linha-fav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.lista-salvos li.linha-fav {
+  margin-bottom: 8px;
+}
+.linha-fav .jogo-texto { flex: 1; min-width: 0; }
+.lista li.linha-fav { cursor: default; }
+.check-fav { margin: 0; flex: none; }
+.acoes-linha {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.btn-icone {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--azul);
+  cursor: pointer;
+  padding: 6px;
+  min-height: 36px;
+  min-width: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-icone.perigo { color: #b42318; }
+.btn-icone:hover { background: #eef3f8; border-radius: 8px; }
+.lista-salvos li.jogo-sugerido {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lista-salvos li.jogo-sugerido > div { min-width: 0; flex: 1; }
 .salvo-check { margin: 0 0 6px; align-items: flex-start; }
 .concurso-carrinho {
   margin: 0 0 4px;
@@ -119,6 +160,24 @@ html, body, #root {
   line-height: 1.45;
 }
 .inspecao-jogos li { margin: 0; padding: 2px 0; border: 0; border-radius: 0; background: transparent; }
+.lista-salvos .inspecao-jogos {
+  margin-bottom: 10px;
+}
+.lista-salvos .inspecao-jogos li {
+  border: 0;
+  margin: 0;
+  padding: 4px 0;
+  border-radius: 0;
+  background: transparent;
+}
+.inspecao-jogos li.jogo-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: default;
+  padding: 4px 0;
+}
 .inspecao-jogos li.vazio {
   font-family: inherit;
   color: #667;
@@ -304,7 +363,7 @@ input[type="number"] {
 .linha {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
   align-items: stretch;
 }
 .linha input[type="text"],
@@ -339,7 +398,7 @@ input[type="number"] {
 .status { font-weight: 700; word-break: break-word; }
 
 .acoes, .caixa-csv { margin-top: 16px; }
-.acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.acoes { display: flex; flex-wrap: wrap; gap: 12px; }
 .acoes .btn { flex: 1 1 140px; min-height: 44px; }
 .caixa-csv {
   background: #f4f7fb;
@@ -362,7 +421,7 @@ input[type="number"] {
 .btn.laranja { background: var(--laranja); color: #fff; }
 .btn.verde { background: var(--verde); color: #fff; }
 .btn.claro { background: #d7dee6; color: var(--texto); }
-.btn.bloco { width: 100%; margin-top: 8px; }
+.btn.bloco { width: 100%; margin-top: 12px; }
 .btn.arquivo { display: inline-flex; align-items: center; justify-content: center; }
 
 .faixa-carrinho {
@@ -417,6 +476,42 @@ input[type="number"] {
 }
 .mais { margin-top: 14px; }
 .mais summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+.completar-surpresinhas {
+  margin-top: 12px;
+  padding: 14px;
+  background: #f4f7fb;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.completar-surpresinhas .rotulo,
+.completar-surpresinhas .ajuda,
+.completar-surpresinhas p { margin: 0; }
+.completar-surpresinhas input[type="number"] {
+  width: 100%;
+  max-width: none;
+}
+.opcao-completar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #fff;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+}
+.opcao-completar .btn {
+  width: 100%;
+  margin-top: 4px;
+}
+.acoes-carrinho {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+.acoes-carrinho .btn { width: 100%; }
 .total {
   background: #f4f7fb;
   border-radius: 8px;
@@ -577,6 +672,9 @@ input[type="number"] {
   .topo { padding: 18px 24px 16px; }
   select, input[type="text"], input[type="number"] { max-width: 280px; }
   .linha input[type="text"] { max-width: none; }
+  .carrinho input[type="text"],
+  .carrinho input[type="number"],
+  .completar-surpresinhas input[type="number"] { max-width: none; }
 }
 
 .pagina-dados h3 { margin: 0 0 8px; color: var(--azul-escuro); }

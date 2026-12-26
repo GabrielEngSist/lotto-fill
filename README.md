@@ -8,7 +8,7 @@ O pagamento continua sendo feito por você no site oficial. Este programa não e
 
 - Python 3.9 ou mais novo
 - Google Chrome, Edge ou Firefox com login feito no Loterias Online da Caixa
-- O Playwright baixa um Chromium só para marcar os números; a sessão sai do **seu** navegador
+- A sessão sai do **seu** navegador. Se o sistema bloquear a leitura dos cookies, o envio usa a aba da Caixa que já está logada no Chrome
 
 O aplicativo roda **só neste computador** (`http://127.0.0.1:8765/`). Não precisa de Node.js nem de servidor na nuvem.
 
@@ -111,6 +111,8 @@ python apostas.py jogos.csv --navegador firefox
 ```
 
 Se o Chrome recente no Windows recusar a descriptografia (proteção App-Bound), feche o Chrome e tente de novo, ou use o Firefox — os cookies dele não são criptografados da mesma forma.
+
+No macOS, se o sistema bloquear a leitura dos cookies (`Operation not permitted`), o programa usa a sessão que já está logada no Google Chrome. Na primeira vez, ligue no Chrome **View > Developer > Allow JavaScript from Apple Events** e envie de novo. Não é preciso entrar outra vez na conta.
 
 Ainda dá para passar o cookie na mão, se quiser:
 

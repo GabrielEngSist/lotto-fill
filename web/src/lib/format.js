@@ -37,6 +37,13 @@ export function chaveJogo(item) {
   return bits.length ? `${dez}#${bits.join("|")}` : dez;
 }
 
+export function jogoEhFavorito(favoritos, modalidade, jogo) {
+  const chave = chaveJogo(jogo);
+  return (favoritos || []).some(
+    (f) => f.modalidade === modalidade && (f.chave || chaveJogo(f.jogo)) === chave,
+  );
+}
+
 export function mesmaFaixa(a, b) {
   return String(a || "").trim().toLowerCase().replace(/\s+/g, " ")
     === String(b || "").trim().toLowerCase().replace(/\s+/g, " ");

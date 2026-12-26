@@ -2,6 +2,7 @@
 
 from caixa_apostas.presentation.api.app import app, main
 from caixa_apostas.presentation.web.json_api import (
+    api_completar_surpresinhas,
     api_conferir,
     api_csv,
     api_enviar,
@@ -18,6 +19,7 @@ from caixa_apostas.presentation.web.json_api import (
 )
 
 __all__ = [
+    "api_completar_surpresinhas",
     "api_conferir",
     "api_csv",
     "api_enviar",

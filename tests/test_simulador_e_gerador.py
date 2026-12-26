@@ -5,12 +5,15 @@ from pathlib import Path
 from caixa_apostas.infrastructure.csv_jogos import escrever_csv, ler_csv, validar_jogos
 from caixa_apostas.domain.geracao import (
     Configuracao,
+    GeradorError,
     aplicar_configs_ao_restante,
     completar_ate_limite,
+    completar_com_surpresinhas,
     gerar_jogos,
     parse_config,
     parse_configs,
 )
+from caixa_apostas.domain.jogo import Jogo, chave_aposta
 from caixa_apostas.domain.modalidade import obter_modalidade
 from caixa_apostas.domain.simulacao import (
     custo_com_teimosinha,
@@ -125,6 +128,78 @@ def test_escrever_e_ler_csv(tmp_path: Path):
     assert len(validos) == 3
     assert [tuple(j.dezenas) for j in validos] == [
         tuple(j.dezenas) for j in jogos]
+
+
+def test_completar_surpresinhas_ate_o_valor_nao_passa_do_teto():
+    loto = obter_modalidade("lotofacil")
+    saida = completar_com_surpresinhas(
+        [], loto, teto=10.0, modo="valor", rng=random.Random(11),
+    )
+    assert saida["quantidade"] == 2
+    assert saida["total"] == 7.0
+    assert saida["total"] <= 10.0
+    assert all(len(j.dezenas) == 15 for j in saida["jogos"])
+    chaves = {chave_aposta(j, loto) for j in saida["jogos"]}
+    assert len(chaves) == 2
+
+
+def test_completar_surpresinhas_ate_quantidade_respeita_teto():
+    loto = obter_modalidade("lotofacil")
+    saida = completar_com_surpresinhas(
+        [], loto, teto=10.0, modo="quantidade", quantidade=10, rng=random.Random(12),
+    )
+    assert saida["quantidade"] == 2
+    assert saida["total_jogos"] == 2
+    assert saida["limitado_pelo_teto"] is True
+    assert saida["total"] <= 10.0
+
+
+def test_completar_surpresinhas_nao_repete_jogo_do_carrinho():
+    loto = obter_modalidade("lotofacil")
+    existente = Jogo(
+        identificador="existente",
+        dezenas=list(range(1, 16)),
+        linha=1,
+    )
+    saida = completar_com_surpresinhas(
+        [existente], loto, teto=14.0, modo="quantidade", quantidade=3,
+        rng=random.Random(13),
+    )
+    todos = [existente, *saida["jogos"]]
+    chaves = [chave_aposta(j, loto) for j in todos]
+    assert len(chaves) == len(set(chaves))
+    assert chave_aposta(existente, loto) not in {
+        chave_aposta(j, loto) for j in saida["jogos"]
+    }
+    assert saida["total_jogos"] == 3
+    assert saida["total"] == 10.5
+
+
+def test_completar_surpresinhas_teimosinha_conta_no_teto():
+    loto = obter_modalidade("lotofacil")
+    saida = completar_com_surpresinhas(
+        [], loto, teto=10.5, modo="valor", teimosinha=2, rng=random.Random(14),
+    )
+    # 3,50 × 3 concursos = 10,50; o segundo jogo passaria do teto.
+    assert saida["quantidade"] == 1
+    assert saida["total"] == 10.5
+
+
+def test_completar_surpresinhas_recusa_carrinho_acima_do_teto():
+    loto = obter_modalidade("lotofacil")
+    existente = Jogo(
+        identificador="caro",
+        dezenas=list(range(1, 17)),
+        linha=1,
+    )
+    try:
+        completar_com_surpresinhas(
+            [existente], loto, teto=10.0, modo="valor",
+        )
+    except GeradorError as exc:
+        assert "teto" in str(exc)
+    else:
+        raise AssertionError("esperava GeradorError")
 
 
 def test_cotas_e_teimosinha():

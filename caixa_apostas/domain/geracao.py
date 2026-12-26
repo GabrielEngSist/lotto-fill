@@ -5,8 +5,12 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
-from caixa_apostas.domain.jogo import Jogo
+from caixa_apostas.domain.jogo import Jogo, chave_aposta
 from caixa_apostas.domain.modalidade import Modalidade
+from caixa_apostas.domain.simulacao import (
+    custo_com_teimosinha,
+    preco_volante,
+)
 
 
 @dataclass(frozen=True)
@@ -184,3 +188,142 @@ def completar_ate_limite(
         linha_inicio=10_000,
     )
     return base + gerados
+
+
+MODOS_COMPLETAR = ("valor", "quantidade")
+LIMITE_SURPRESINHAS = 500
+
+
+def _centavos(valor: float) -> int:
+    return int(round(float(valor) * 100))
+
+
+def _preco_jogo(jogo: Jogo, modalidade: Modalidade) -> float:
+    try:
+        return preco_volante(modalidade, len(jogo.dezenas))
+    except ValueError as exc:
+        raise GeradorError(
+            f"não sei o preço de {modalidade.nome} para completar o carrinho"
+        ) from exc
+
+
+def gerar_simples_inedito(
+    modalidade: Modalidade,
+    vistos: set[tuple],
+    rng: random.Random | None = None,
+    *,
+    linha: int = 0,
+) -> Jogo:
+    """Gera um jogo simples (mínimo de dezenas) que ainda não está no conjunto."""
+    rng = rng or random.Random()
+    validar_configuracao(Configuracao(modalidade.min_dezenas, 1), modalidade)
+    universo = list(range(modalidade.dezena_min, modalidade.dezena_max + 1))
+    for _ in range(20_000):
+        dezenas = sorted(rng.sample(universo, modalidade.min_dezenas))
+        ident = "".join(f"{n:0{modalidade.largura_digitos}d}" for n in dezenas)
+        jogo = Jogo(
+            identificador=ident,
+            dezenas=dezenas,
+            linha=linha,
+            extras=_extras_aleatorios(modalidade, rng),
+            numeros_brutos=ident,
+        )
+        chave = chave_aposta(jogo, modalidade)
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        return jogo
+    raise GeradorError(
+        "não consegui gerar um jogo inédito; o espaço de combinações esgotou")
+
+
+def completar_com_surpresinhas(
+    existentes: list[Jogo],
+    modalidade: Modalidade,
+    *,
+    teto: float,
+    modo: str,
+    quantidade: int | None = None,
+    teimosinha: int = 0,
+    rng: random.Random | None = None,
+    limite: int = LIMITE_SURPRESINHAS,
+) -> dict[str, object]:
+    """Completa o carrinho com surpresinhas simples, sem passar do teto.
+
+    modo ``valor``: gera até o próximo jogo ultrapassar o teto.
+    modo ``quantidade``: gera até o carrinho ter ``quantidade`` jogos,
+    parando antes se o próximo jogo passar do teto.
+    """
+    if not pode_gerar(modalidade):
+        raise GeradorError(
+            f"{modalidade.nome} não tem gerador aleatório nesta versão."
+        )
+    modo_limpo = str(modo or "").strip().lower()
+    if modo_limpo not in MODOS_COMPLETAR:
+        raise GeradorError("escolha completar até o valor ou até a quantidade de jogos")
+    teto_n = float(teto or 0)
+    if teto_n <= 0:
+        raise GeradorError("informe um teto maior que zero")
+    teimosinha_n = max(0, int(teimosinha or 0))
+    alvo = None
+    if modo_limpo == "quantidade":
+        try:
+            alvo = int(quantidade or 0)
+        except (TypeError, ValueError) as exc:
+            raise GeradorError("informe a quantidade de jogos") from exc
+        if alvo < 1:
+            raise GeradorError("a quantidade de jogos precisa ser pelo menos 1")
+
+    base = list(existentes)
+    preco_atual = sum(_preco_jogo(jogo, modalidade) for jogo in base)
+    total_atual = custo_com_teimosinha(preco_atual, teimosinha_n)
+    if _centavos(total_atual) > _centavos(teto_n):
+        raise GeradorError(
+            "o carrinho já passa do teto informado; remova jogos ou aumente o teto"
+        )
+
+    try:
+        preco_simples = preco_volante(modalidade, modalidade.min_dezenas)
+    except ValueError as exc:
+        raise GeradorError(
+            f"não sei o preço de {modalidade.nome} para completar o carrinho"
+        ) from exc
+    vistos = {chave_aposta(jogo, modalidade) for jogo in base}
+    rng = rng or random.Random()
+    novos: list[Jogo] = []
+    limitado_pelo_teto = False
+    linha = 20_000
+
+    while True:
+        if modo_limpo == "quantidade" and alvo is not None and len(base) >= alvo:
+            break
+        if len(novos) >= max(1, int(limite or LIMITE_SURPRESINHAS)):
+            limitado_pelo_teto = (
+                modo_limpo == "quantidade"
+                and alvo is not None
+                and len(base) < alvo
+            )
+            break
+        proximo_preco = preco_atual + preco_simples
+        proximo_total = custo_com_teimosinha(proximo_preco, teimosinha_n)
+        if _centavos(proximo_total) > _centavos(teto_n):
+            limitado_pelo_teto = True
+            break
+        jogo = gerar_simples_inedito(modalidade, vistos, rng, linha=linha)
+        novos.append(jogo)
+        base.append(jogo)
+        preco_atual = proximo_preco
+        linha += 1
+
+    total_final = custo_com_teimosinha(preco_atual, teimosinha_n)
+    return {
+        "jogos": novos,
+        "todos": base,
+        "quantidade": len(novos),
+        "total_jogos": len(base),
+        "preco": preco_atual,
+        "total": total_final,
+        "teto": teto_n,
+        "limitado_pelo_teto": limitado_pelo_teto,
+        "modo": modo_limpo,
+    }

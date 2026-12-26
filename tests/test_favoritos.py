@@ -65,3 +65,22 @@ def test_favoritos_http(tmp_path):
     assert cliente.get("/api/favoritos").json() == []
     falta = cliente.delete(f"/api/favoritos/{cid}")
     assert falta.status_code == 404
+
+
+def test_mesmo_jogo_em_dois_carrinhos_vira_um_favorito():
+    from caixa_apostas.application.commands import salvar_carrinho_command
+    adapter = CarrinhosSqliteAdapter()
+    modalidade = obter_modalidade("lotofacil")
+    jogo = _jogo(1)
+    salvar_carrinho_command(
+        adapter, nome="Carrinho A", modalidade=modalidade, jogos=[jogo, _jogo(2)],
+    )
+    salvar_carrinho_command(
+        adapter, nome="Carrinho B", modalidade=modalidade, jogos=[_jogo(1)],
+    )
+    fav = salvar_favorito_command(adapter, modalidade=modalidade, jogo=_jogo(1))
+    assert chave_aposta(_jogo(1)) == fav.chave
+    assert adapter.obter_favorito_por_chave("lotofacil", fav.chave).id == fav.id
+    assert len(adapter.listar_favoritos("lotofacil")) == 1
+    de_novo = salvar_favorito_command(adapter, modalidade=modalidade, jogo=_jogo(1))
+    assert de_novo.id == fav.id

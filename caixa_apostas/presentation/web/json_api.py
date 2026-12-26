@@ -128,6 +128,32 @@ def api_surpresinha(dados: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "jogos": [jogo_json(j) for j in novos]}
 
 
+def api_completar_surpresinhas(dados: dict[str, Any]) -> dict[str, Any]:
+    modalidade = _modalidade(dados)
+    existentes = [
+        jogo_de_json(item, i)
+        for i, item in enumerate(dados.get("jogos") or [], start=1)
+    ]
+    saida = queries.completar_surpresinhas_query(
+        modalidade,
+        existentes,
+        teto=float(dados.get("teto") or 0),
+        modo=str(dados.get("modo") or "valor"),
+        quantidade=dados.get("quantidade"),
+        teimosinha=int(dados.get("teimosinha") or 0),
+    )
+    return {
+        "ok": True,
+        "jogos": [jogo_json(j) for j in saida["jogos"]],
+        "quantidade": saida["quantidade"],
+        "total_jogos": saida["total_jogos"],
+        "total": saida["total_formatado"],
+        "teto": saida["teto_formatado"],
+        "limitado_pelo_teto": bool(saida["limitado_pelo_teto"]),
+        "modo": saida["modo"],
+    }
+
+
 def api_simular(dados: dict[str, Any]) -> dict[str, Any]:
     return queries.simular_query(
         _modalidade(dados),

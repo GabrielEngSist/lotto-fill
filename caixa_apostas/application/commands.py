@@ -24,6 +24,8 @@ from caixa_apostas.domain.favorito import ApostaFavorita, chave_aposta, nome_fav
 from caixa_apostas.domain.jogo import Jogo
 from caixa_apostas.domain.modalidade import Modalidade
 
+_ENVIO_LOCK = threading.Lock()
+
 
 def salvar_carrinho_command(
     carrinhos: CarrinhosPort,
@@ -285,12 +287,22 @@ def _executar_envio(
     salvar_favorito: bool,
 ) -> None:
     log: Callable[[str], None] = lambda msg: jobs.log(job_id, msg)
+    if not _ENVIO_LOCK.acquire(blocking=False):
+        log("Já existe um envio em andamento no Chrome. Aguardando terminar…")
+        _ENVIO_LOCK.acquire()
     try:
         saida = raiz / "planilhas" / \
             f"apostas_{modalidade.chave}_{len(jogos)}jogos.csv"
         arquivos.escrever(saida, jogos, modalidade)
         log(f"Planilha gravada em {saida}")
         cookies = sessao.cookies("auto")
+        if cookies:
+            log(f"Sessão do navegador: {len(cookies)} cookie(s).")
+        else:
+            log(
+                "Não li os cookies do navegador. "
+                "Vou usar a sessão que já está logada no Chrome."
+            )
         favorito = nome_favorito_padrao(saida, nome or None)
         relatorio = preenchimento.preencher(
             modalidade,
@@ -308,3 +320,5 @@ def _executar_envio(
     except Exception as exc:
         jobs.concluir(job_id, erro=str(exc))
         log(f"Erro: {exc}")
+    finally:
+        _ENVIO_LOCK.release()

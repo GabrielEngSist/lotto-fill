@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client.js";
+import { EstrelaFavorito } from "../components/EstrelaFavorito.jsx";
 import { Pills } from "../components/Pills.jsx";
 import { Tip } from "../components/Tip.jsx";
-import { pad } from "../lib/format.js";
+import { jogoEhFavorito, pad } from "../lib/format.js";
+
+const SERIE_COMPLETA = new Set([
+  "lotofacil",
+  "lotofacil-independencia",
+  "mega-sena",
+  "mega-da-virada",
+  "quina",
+  "quina-sao-joao",
+]);
 
 function Barras({ itens, cor, rotuloValor }) {
   const max = Math.max(...itens.map((i) => i.valor), 1);
@@ -98,7 +108,7 @@ export function Estatisticas({ s }) {
   const atualizar = useCallback(async () => {
     setAtualizando(true);
     setErro("");
-    const todos = chave === "lotofacil" || chave === "lotofacil-independencia";
+    const todos = SERIE_COMPLETA.has(chave);
     try {
       await api.atualizarEstatisticas({
         modalidade: chave,
@@ -140,7 +150,7 @@ export function Estatisticas({ s }) {
           <button type="button" className="btn azul" disabled={atualizando} onClick={atualizar}>
             {atualizando
               ? "Baixando concursos…"
-              : (chave === "lotofacil" || chave === "lotofacil-independencia")
+              : SERIE_COMPLETA.has(chave)
                 ? "Baixar concursos faltantes"
                 : "Buscar últimos 200 concursos"}
           </button>
@@ -222,19 +232,36 @@ export function Estatisticas({ s }) {
           <section className="card">
             <h3>Jogos mais prováveis nesta amostra</h3>
             <p className="ajuda">
-              Montados com os números que mais saíram nos concursos buscados. Não é garantia de prêmio — só o recorte do histórico local.
+              Montados com os números que mais saíram nos concursos buscados. Não é garantia de prêmio — só o recorte do histórico local. A estrela guarda o jogo nos favoritos.
             </p>
             {!dados.sugeridos?.length && <p className="ajuda">Falta histórico de dezenas para sugerir jogos.</p>}
             <ul className="lista-salvos">
-              {(dados.sugeridos || []).map((jogo, i) => (
-                <li key={jogo.identificador}>
-                  <p className="salvo-nome">Jogo {String(i + 1).padStart(2, "0")}</p>
-                  <p className="ajuda">
-                    {jogo.dezenas.map((n) => pad(n, 2)).join("  ")}
-                    {jogo.soma_frequencia ? ` · soma das frequências ${jogo.soma_frequencia}` : ""}
-                  </p>
-                </li>
-              ))}
+              {(dados.sugeridos || []).map((jogo, i) => {
+                const volante = {
+                  identificador: jogo.identificador,
+                  dezenas: jogo.dezenas,
+                  extras: {},
+                };
+                return (
+                  <li key={jogo.identificador || i} className="jogo-linha jogo-sugerido">
+                    <div>
+                      <p className="salvo-nome">Jogo {String(i + 1).padStart(2, "0")}</p>
+                      <p className="ajuda">
+                        {jogo.dezenas.map((n) => pad(n, 2)).join("  ")}
+                        {jogo.soma_frequencia ? ` · soma das frequências ${jogo.soma_frequencia}` : ""}
+                      </p>
+                    </div>
+                    <EstrelaFavorito
+                      ligado={jogoEhFavorito(s.favoritosSalvos, chave, volante)}
+                      onClick={() => void s.alternarFavoritoDeJogo(
+                        volante,
+                        chave,
+                        `Mais provável ${String(i + 1).padStart(2, "0")}`,
+                      )}
+                    />
+                  </li>
+                );
+              })}
             </ul>
           </section>
         </>

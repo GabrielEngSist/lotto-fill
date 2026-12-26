@@ -52,7 +52,8 @@ class SessaoNavegador:
         return bool(self.nomes_auth)
 
     def resumo(self) -> str:
-        auth = ", ".join(self.nomes_auth) if self.nomes_auth else "sem JSESSIONID"
+        auth = ", ".join(
+            self.nomes_auth) if self.nomes_auth else "sem JSESSIONID"
         return (
             f"{self.navegador} / {self.perfil}: {len(self.cookies)} cookie(s) "
             f"({auth})"
@@ -87,7 +88,8 @@ def _cookie_playwright_completo(
     expires: int | None = None,
     http_only: bool = False,
 ) -> dict[str, Any]:
-    item = _cookie_playwright(nome, valor, dominio=dominio or DOMINIO, path=path or "/")
+    item = _cookie_playwright(
+        nome, valor, dominio=dominio or DOMINIO, path=path or "/")
     item["secure"] = bool(secure)
     if http_only:
         item["httpOnly"] = True
@@ -96,16 +98,34 @@ def _cookie_playwright_completo(
     return item
 
 
+def _e_dir(caminho: Path) -> bool:
+    try:
+        return caminho.is_dir()
+    except OSError:
+        return False
+
+
+def _e_arquivo(caminho: Path) -> bool:
+    try:
+        return caminho.is_file()
+    except OSError:
+        return False
+
+
 def _copiar_sqlite(origem: Path) -> Path:
     """Copia o SQLite + WAL para ler os cookies mesmo com o navegador aberto."""
     tmp = Path(tempfile.mkdtemp(prefix="caixa-cookies-"))
     destino = tmp / origem.name
-    shutil.copy2(origem, destino)
-    for sufixo in ("-wal", "-shm", "-journal"):
-        extra = Path(str(origem) + sufixo)
-        if extra.exists():
-            shutil.copy2(extra, Path(str(destino) + sufixo))
-    return destino
+    try:
+        shutil.copy2(origem, destino)
+        for sufixo in ("-wal", "-shm", "-journal"):
+            extra = Path(str(origem) + sufixo)
+            if _e_arquivo(extra):
+                shutil.copy2(extra, Path(str(destino) + sufixo))
+        return destino
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
 
 
 def _conectar(copia: Path) -> sqlite3.Connection:
@@ -151,24 +171,28 @@ def _pastas_usuario_dados(navegador: str) -> list[Path]:
             home / ".mozilla/firefox",
         ],
     }
-    return [p for p in mapa.get(navegador, []) if p and p.is_dir()]
+    return [p for p in mapa.get(navegador, []) if p and _e_dir(p)]
 
 
 def _perfis_chromium(user_data: Path) -> list[tuple[str, Path, Path]]:
     """Retorna (nome_perfil, arquivo_cookies, local_state)."""
     local_state = user_data / "Local State"
     encontrados: list[tuple[str, Path, Path]] = []
-    candidatos = [user_data / "Default", *sorted(user_data.glob("Profile *"))]
-    if not any(p.is_dir() for p in candidatos):
+    try:
+        extras = sorted(user_data.glob("Profile *"))
+    except OSError:
+        extras = []
+    candidatos = [user_data / "Default", *extras]
+    if not any(_e_dir(p) for p in candidatos):
         candidatos = [user_data]
     for perfil_dir in candidatos:
-        if not perfil_dir.is_dir():
+        if not _e_dir(perfil_dir):
             continue
         for cookies in (
             perfil_dir / "Network" / "Cookies",
             perfil_dir / "Cookies",
         ):
-            if cookies.is_file():
+            if _e_arquivo(cookies):
                 encontrados.append((perfil_dir.name, cookies, local_state))
                 break
     return encontrados
@@ -195,11 +219,13 @@ def _metadados_chromium(arquivo: Path) -> tuple[int, list[str]]:
     ultimo = 0
     nomes: list[str] = []
     for linha in linhas:
-        host = linha["host_key"] if isinstance(linha, sqlite3.Row) else linha[1]
+        host = linha["host_key"] if isinstance(
+            linha, sqlite3.Row) else linha[1]
         if not dominio_loterias(str(host)):
             continue
         nome = linha["name"] if isinstance(linha, sqlite3.Row) else linha[0]
-        acesso = linha["last_access_utc"] if isinstance(linha, sqlite3.Row) else linha[2]
+        acesso = linha["last_access_utc"] if isinstance(
+            linha, sqlite3.Row) else linha[2]
         nomes.append(str(nome))
         try:
             ultimo = max(ultimo, int(acesso or 0))
@@ -225,7 +251,7 @@ def _cookies_via_browser_cookie3(
         "cookie_file": str(cookie_file),
         "domain_name": DOMINIO_CAIXA,
     }
-    if key_file and key_file.is_file():
+    if key_file and _e_arquivo(key_file):
         kwargs["key_file"] = str(key_file)
 
     loaders = {
@@ -295,16 +321,29 @@ def _sessoes_chromium(navegador: str) -> list[SessaoNavegador]:
             if cookies_path in vistos:
                 continue
             vistos.add(cookies_path)
-            copia = _copiar_sqlite(cookies_path)
+            try:
+                copia = _copiar_sqlite(cookies_path)
+            except OSError as exc:
+                sessoes.append(
+                    SessaoNavegador(
+                        navegador=navegador,
+                        perfil=perfil,
+                        cookies=[],
+                        origem=str(cookies_path),
+                        aviso=_aviso_leitura(cookies_path, exc),
+                    )
+                )
+                continue
             try:
                 ultimo, nomes = _metadados_chromium(copia)
                 if not nomes:
                     continue
                 cookies: list[dict[str, Any]] = []
                 aviso = ""
-                chave = local_state if local_state.is_file() else None
+                chave = local_state if _e_arquivo(local_state) else None
                 try:
-                    cookies = _cookies_via_browser_cookie3(navegador, copia, chave)
+                    cookies = _cookies_via_browser_cookie3(
+                        navegador, copia, chave)
                 except Exception as exc:
                     aviso = str(exc)
                     cookies = _cookies_via_rookiepy(navegador)
@@ -336,6 +375,15 @@ def _sessoes_chromium(navegador: str) -> list[SessaoNavegador]:
             finally:
                 shutil.rmtree(copia.parent, ignore_errors=True)
     return sessoes
+
+
+def _aviso_leitura(caminho: Path, exc: OSError) -> str:
+    if isinstance(exc, PermissionError) or getattr(exc, "errno", None) in {1, 13}:
+        return (
+            f"o sistema bloqueou a leitura de {caminho}. "
+            "Vou reaproveitar a sessão que já está logada no Chrome."
+        )
+    return f"não consegui copiar {caminho}: {exc}"
 
 
 def _ler_firefox_sqlite(arquivo: Path) -> tuple[list[dict[str, Any]], int]:
@@ -385,11 +433,18 @@ def _ler_firefox_sqlite(arquivo: Path) -> tuple[list[dict[str, Any]], int]:
 def _sessoes_firefox() -> list[SessaoNavegador]:
     sessoes: list[SessaoNavegador] = []
     for pasta in _pastas_usuario_dados("firefox"):
-        arquivos = list(pasta.glob("*/cookies.sqlite")) + list(pasta.glob("cookies.sqlite"))
+        try:
+            arquivos = list(pasta.glob("*/cookies.sqlite")) + \
+                list(pasta.glob("cookies.sqlite"))
+        except OSError:
+            continue
         for arquivo in arquivos:
-            if not arquivo.is_file():
+            if not _e_arquivo(arquivo):
                 continue
-            cookies, ultimo = _ler_firefox_sqlite(arquivo)
+            try:
+                cookies, ultimo = _ler_firefox_sqlite(arquivo)
+            except OSError:
+                continue
             if not cookies:
                 continue
             sessoes.append(
@@ -418,10 +473,13 @@ def listar_sessoes(navegador: str = "auto") -> list[SessaoNavegador]:
 
     sessoes: list[SessaoNavegador] = []
     for nome in nomes:
-        if nome == "firefox":
-            sessoes.extend(_sessoes_firefox())
-        else:
-            sessoes.extend(_sessoes_chromium(nome))
+        try:
+            if nome == "firefox":
+                sessoes.extend(_sessoes_firefox())
+            else:
+                sessoes.extend(_sessoes_chromium(nome))
+        except OSError:
+            continue
     sessoes.sort(key=lambda s: s.chave_ordenacao(), reverse=True)
     return sessoes
 

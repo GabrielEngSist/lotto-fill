@@ -194,16 +194,26 @@ JS_LOGADO = r"""
     return el.getClientRects().length > 0;
   };
   if (visivel(document.getElementById("salvarcarrinhofavorito"))) return true;
+  const conta =
+    document.getElementById("suaconta") ||
+    document.querySelector("a.data-sua-conta-logado, .data-sua-conta-logado");
+  if (conta && /logado/i.test(String(conta.className || ""))) return true;
+  if (visivel(conta) && /minha conta/i.test((conta.textContent || "").trim())) {
+    return true;
+  }
   const sairEl =
     document.getElementById("sair") ||
     document.querySelector("a[href*='sair'], a[ng-click*='sair'], a[href*='logout']");
+  if (sairEl && /^sair\b/i.test(((sairEl.innerText || sairEl.textContent || "") + "").trim())) {
+    return true;
+  }
   if (visivel(sairEl)) return true;
   const textos = Array.from(document.querySelectorAll("a, button")).map((el) => ({
     t: ((el.innerText || el.textContent || "") + "").replace(/\s+/g, " ").trim(),
     visivel: visivel(el),
   }));
   const tem = (re) => textos.some((x) => x.visivel && re.test(x.t));
-  if (tem(/^sair\b/i) || tem(/meus pedidos/i)) return true;
+  if (tem(/^sair\b/i) || tem(/meus pedidos/i) || tem(/^minha conta$/i)) return true;
   const user = document.querySelector(
     ".nome-usuario, .usuario-logado, [class*='usuario-logado']"
   );
@@ -389,6 +399,7 @@ class CaixaBrowser:
         log: Callable[[str], None] | None = None,
         manter_aberto: bool = True,
         timeout_ms: int = 25_000,
+        esperar_login_na_pagina: bool = False,
     ) -> None:
         self.cookies = cookies
         self.modalidade = modalidade
@@ -399,10 +410,12 @@ class CaixaBrowser:
         self.log = log or (lambda _msg: None)
         self.manter_aberto = manter_aberto
         self.timeout_ms = timeout_ms
+        self.esperar_login_na_pagina = esperar_login_na_pagina
         self._playwright = None
         self._browser = None
         self._context = None
         self.page = None
+        self._chrome_ao_vivo = False
 
     def __enter__(self) -> "CaixaBrowser":
         self.abrir()
@@ -412,6 +425,37 @@ class CaixaBrowser:
         self.fechar()
 
     def abrir(self) -> None:
+        if not self.cookies and not self.headless and self._abrir_chrome_ao_vivo():
+            return
+        self._abrir_chromium()
+
+    def _abrir_chrome_ao_vivo(self) -> bool:
+        from caixa_apostas.infrastructure.chrome_ao_vivo import (
+            ChromeAoVivoIndisponivel,
+            chrome_instalado,
+            conectar_pagina_caixa,
+        )
+
+        if not chrome_instalado():
+            return False
+        self.log("Usando a sessão já logada no Google Chrome…")
+        try:
+            self.page = conectar_pagina_caixa(
+                URL_HOME, timeout_ms=self.timeout_ms)
+        except ChromeAoVivoIndisponivel as exc:
+            raise RuntimeError(
+                "Não consegui usar a sessão já logada no Chrome. "
+                f"{exc}"
+            ) from exc
+        self._chrome_ao_vivo = True
+        self.page.set_default_timeout(self.timeout_ms)
+        self.page.goto(URL_HOME, wait_until="domcontentloaded")
+        self.page.wait_for_timeout(1500)
+        self._dispensar_dialogs()
+        self.trazer_para_frente()
+        return True
+
+    def _abrir_chromium(self) -> None:
         from playwright.sync_api import sync_playwright
 
         self.log("Abrindo o navegador…")
@@ -440,6 +484,14 @@ class CaixaBrowser:
         self.trazer_para_frente()
 
     def fechar(self) -> None:
+        if self._chrome_ao_vivo:
+            self.trazer_para_frente()
+            self.log(
+                "Chrome permanece aberto com a sessão já logada. "
+                "Confira o carrinho e pague no site."
+            )
+            self.page = None
+            return
         if self.manter_aberto and not self.headless and self._browser:
             self.trazer_para_frente()
             self.log(
@@ -467,13 +519,16 @@ class CaixaBrowser:
             pass
         if sys.platform != "darwin":
             return
-        script = (
-            'tell application "System Events"\n'
-            'set procs to processes whose name contains "Chromium" '
-            'or name contains "Chrome for Testing"\n'
-            'if (count of procs) > 0 then set frontmost of item 1 of procs to true\n'
-            'end tell'
-        )
+        if self._chrome_ao_vivo:
+            script = 'tell application "Google Chrome" to activate'
+        else:
+            script = (
+                'tell application "System Events"\n'
+                'set procs to processes whose name contains "Chromium" '
+                'or name contains "Chrome for Testing"\n'
+                'if (count of procs) > 0 then set frontmost of item 1 of procs to true\n'
+                'end tell'
+            )
         subprocess.Popen(
             ["/usr/bin/osascript", "-e", script],
             stdout=subprocess.DEVNULL,
@@ -483,21 +538,26 @@ class CaixaBrowser:
     def aguardar_login_manual(self, input_fn: Callable[[str], str] | None = None) -> None:
         if self._esperar_logado(tentativas=6, intervalo_ms=700):
             return
-        self.log(
-            "Sessão não detectada. Faça login na janela do navegador "
-            "(ou cole um cookie válido) e pressione Enter para continuar."
-        )
         if self.headless:
             raise RuntimeError(
                 "Não há sessão logada e o modo --headless não permite login manual. "
                 "Passe --cookie / --cookie-arquivo ou rode sem --headless."
             )
-        if input_fn is None and not sys.stdin.isatty():
-            self.log("Sem terminal para confirmar; aguardando login na janela…")
-            if self._esperar_logado(tentativas=40, intervalo_ms=1000):
+        if self._deve_esperar_login_na_pagina(input_fn):
+            self.log(
+                "Ainda não confirmei a sessão na página da Caixa. "
+                "Se a conta já estiver aberta, espero o menu Minha Conta aparecer."
+            )
+            if self._esperar_logado(tentativas=300, intervalo_ms=1000, log_a_cada=15):
                 return
-            self.log("Login não confirmado; seguindo com os cookies aplicados.")
-            return
+            raise RuntimeError(
+                "Não detectei o login na janela da Caixa. "
+                "Entre na conta e envie de novo."
+            )
+        self.log(
+            "Sessão não detectada. Faça login na janela do navegador "
+            "(ou cole um cookie válido) e pressione Enter para continuar."
+        )
         perguntar = input_fn or input
         perguntar("Pressione Enter depois de entrar na sua conta… ")
         self.page.reload(wait_until="domcontentloaded")
@@ -522,9 +582,9 @@ class CaixaBrowser:
             )
         perguntar = input_fn or input
         while True:
-            if input_fn is None and not sys.stdin.isatty():
-                self.log("Aguardando login na janela…")
-                if self._esperar_logado(tentativas=300, intervalo_ms=1000):
+            if self._deve_esperar_login_na_pagina(input_fn):
+                self.log("Aguardando login na janela para salvar o favorito…")
+                if self._esperar_logado(tentativas=300, intervalo_ms=1000, log_a_cada=15):
                     return
                 raise RuntimeError(
                     "Login não confirmado; não foi possível salvar o carrinho."
@@ -540,11 +600,27 @@ class CaixaBrowser:
                 "Ainda não detectei o login. Entre na conta e pressione Enter de novo."
             )
 
-    def _esperar_logado(self, *, tentativas: int, intervalo_ms: int) -> bool:
-        for _ in range(tentativas):
+    def _deve_esperar_login_na_pagina(
+        self,
+        input_fn: Callable[[str], str] | None,
+    ) -> bool:
+        if self.esperar_login_na_pagina:
+            return True
+        return input_fn is None and not sys.stdin.isatty()
+
+    def _esperar_logado(
+        self,
+        *,
+        tentativas: int,
+        intervalo_ms: int,
+        log_a_cada: int = 0,
+    ) -> bool:
+        for i in range(tentativas):
             if self.parece_logado():
                 self.log("Sessão autenticada detectada.")
                 return True
+            if log_a_cada and i > 0 and i % log_a_cada == 0:
+                self.log("Ainda aguardando o login na janela da Caixa…")
             self.page.wait_for_timeout(intervalo_ms)
             self._dispensar_dialogs()
         return False
@@ -638,7 +714,7 @@ class CaixaBrowser:
                 self._screenshot("carrinho-salvar-favorito")
                 self.log(
                     "Não achei o botão #salvarcarrinhofavorito. "
-                    "Faça login na janela e pressione Enter para tentar de novo "
+                    "Faça login na janela da Caixa para tentar de novo "
                     f"({tentativa}/5)."
                 )
                 self.aguardar_login_para_salvar(forcar=True)

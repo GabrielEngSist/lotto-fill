@@ -32,7 +32,10 @@ class ArquivoJogosAdapter:
 
 class SessaoNavegadorAdapter:
     def cookies(self, navegador: str = "auto") -> list[dict[str, Any]]:
-        sessao = buscar_cookies_navegador(navegador)
+        try:
+            sessao = buscar_cookies_navegador(navegador)
+        except OSError:
+            return []
         return sessao.cookies if sessao else []
 
 
@@ -58,6 +61,7 @@ class PreenchimentoPlaywrightAdapter:
             screenshots=screenshots,
             log=log,
             manter_aberto=True,
+            esperar_login_na_pagina=True,
         ) as caixa:
             caixa.aguardar_login_manual()
             caixa.abrir_modalidade()

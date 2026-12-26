@@ -377,11 +377,11 @@ def _carregar_sessao(args) -> list:
         print(
             f"Encontrei o perfil {sessao.navegador}/{sessao.perfil}, mas não li os cookies.")
         print(f"  {sessao.aviso}")
-        print("Dica: feche o navegador e tente de novo, ou use o Firefox.")
+        print("Vou reaproveitar a sessão que já está logada no Chrome.")
     else:
         print(
             "Não achei cookie da Caixa nos navegadores instalados. "
-            "Faça login em https://www.loteriasonline.caixa.gov.br e rode outra vez."
+            "Vou reaproveitar a sessão que já está logada no Chrome."
         )
     return []
 
