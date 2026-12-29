@@ -194,3 +194,7 @@ npm run build
 - A Caixa muda o HTML de vez em quando; se o volante mudar, os seletores (`n01`, `colocarnocarrinho`, `limparvolante`) podem precisar de ajuste.
 - O site costuma responder só a partir do Brasil. VPN fora do país tende a receber HTTP 403.
 - Conferir o carrinho antes de pagar é obrigatório.
+
+## Licença
+
+Este projeto é distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).
